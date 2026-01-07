@@ -1,0 +1,2 @@
+# NTRproject
+News Trend Ratingプロジェクト
