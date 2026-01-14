@@ -12,4 +12,5 @@ export default defineEventHandler(async (event) => {
     message: "Not implemented yet. Replace this handler with your real logic.",
     received: body
   }
+  //test
 })
