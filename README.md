@@ -6,6 +6,7 @@ News Trend Ratingプロジェクト
 
 `git clone → cp .env.example .env → docker compose up` で **フロント / バック / DB** が起動する
 変更したら`docker compose restart`で再起動してください
+起動するときは`docker compose up`でok
 必ずブランチを作ってから変更をすること！（そうしないと安藤がコード精査できなくなります）
 
 ## 仕様書
