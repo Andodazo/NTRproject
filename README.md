@@ -1,9 +1,9 @@
-<<<<<<< HEAD
 # NTRproject
 News Trend Ratingプロジェクト
 =======
 # NTR (News Trend Rating)
 
+基本的にターミナルにて操作
 `git clone → cp .env.example .env → docker compose up` で **フロント / バック / DB** が起動する
 変更したら`docker compose restart`で再起動してください
 起動するときは`docker compose up`でok
@@ -19,8 +19,8 @@ News Trend Ratingプロジェクト
 > 仕様書の技術スタック例: TypeScript 5.9 / Node.js 24.x / React 19 / MySQL 8.4 など。  
 
 ## 起動方法（開発モード）
-```bash
-cp .env.example .env
+```bash（ターミナルにて）
+cp .env.example .env　※初回起動時のみ
 docker compose up --build
 ```
 
