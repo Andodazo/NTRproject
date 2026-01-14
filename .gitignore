@@ -1,0 +1,13 @@
+# node
+**/node_modules
+**/.output
+**/dist
+
+# env
+.env
+
+# mysql
+db_data
+
+# misc
+.DS_Store
