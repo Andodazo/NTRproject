@@ -31,15 +31,11 @@ docker compose up --build
 ## DB（DDL/初期データ）
 `db/init/` に SQL を置くと、**初回起動時のみ** MySQL が自動で取り込みます。
 
-- `db/init/01_schema.sql` : テーブル定義（あなたのテーブル定義書のDDLを貼り付け）
-- `db/init/02_seed.sql` : 初期データ（業種マスタなど）
-
-> 既に作成済みの ER 図・テーブル定義書から SQL をここに入れるだけで OK。
+- `db/init/01_schema.sql` : テーブル定義
+- `db/init/02_seed.sql` : 初期データ
 
 ## ディレクトリ
 - `backend/` Nitro API（dev: ホットリロード）
 - `frontend/` React (Vite)（dev: ホットリロード）
 - `db/` MySQL 初期化 SQL
 
-
->>>>>>> b800584 (初期コミット)
