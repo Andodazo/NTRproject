@@ -1219,7 +1219,7 @@ INSERT INTO stock_price_monthly_mst (years, industry_id, stock_price, rate_chang
 ('202511', 3, 2532.5100, 0.043400),
 ('202512', 3, 2471.5900, -0.024100);
 
---　不動産
+-- 不動産
 
 INSERT INTO stock_price_monthly_mst (years, industry_id, stock_price, rate_change) VALUES
 ('197602', 4, 259.0600, -0.041300),
