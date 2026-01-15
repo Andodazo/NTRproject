@@ -11,3 +11,7 @@ db_data
 
 # misc
 .DS_Store
+
+# Nitro build output
+backend/.nitro/
+backend/.output/
