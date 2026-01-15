@@ -46,4 +46,3 @@ docker compose up --build ※初回起動時orDBに変更があればこっち�
 - `backend/` Nitro API（dev: ホットリロード）
 - `frontend/` React (Vite)（dev: ホットリロード）
 - `db/` MySQL 初期化 SQL
-
