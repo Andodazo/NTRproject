@@ -239,11 +239,24 @@ export default function BuyPage() {
               </div>
             </div>
             <div className="newsBody">
-              <h2>国内株は堅調、企業業績と海外資金流入が下支え</h2>
-              <p>
-                市場では、企業業績の改善や海外投資家の買いが継続しているとの見方が広がっています。
-                一方、金利動向や為替の変動が短期的なリスク要因として意識されています。
-              </p>
+              <div className="newsPlaceholder" aria-label="ニュース未取得">
+                <svg
+                  className="newsIcon"
+                  viewBox="0 0 240 180"
+                  role="img"
+                  aria-hidden="true"
+                >
+                  <rect x="18" y="18" width="204" height="144" rx="6" ry="6" />
+                  <rect x="34" y="36" width="90" height="90" rx="6" ry="6" />
+                  <rect x="34" y="134" width="188" height="12" rx="2" ry="2" />
+
+                  <rect x="132" y="40" width="76" height="10" rx="2" ry="2" />
+                  <rect x="132" y="58" width="76" height="10" rx="2" ry="2" />
+                  <rect x="132" y="76" width="76" height="10" rx="2" ry="2" />
+                  <rect x="132" y="94" width="66" height="10" rx="2" ry="2" />
+                  <rect x="132" y="112" width="76" height="10" rx="2" ry="2" />
+                </svg>
+              </div>
               <p className="newsNote">
                 ※ ここは後でバックエンド（Gemini/ニュース取得）から本文を受け取って表示する想定です。
               </p>
