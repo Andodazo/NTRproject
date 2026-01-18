@@ -1,16 +1,7 @@
-/**
- * Placeholder endpoint.
- * Implement:
- * - Read requested date/yearMonth etc.
- * - Query DB (prices) and build market comment linked to articles.
- * - Call Gemini (server-side) to generate news JSON.
- * - Generate images only for importance top-ranked articles.
- */
 export default defineEventHandler(async (event) => {
-  const body = await readBody(event).catch(() => ({}))
-  return {
-    message: "Not implemented yet. Replace this handler with your real logic.",
-    received: body
-  }
-  //test
-})
+  const body = await readBody(event);
+  // 共通ロジックを呼ぶだけ
+  const news = await aiLogic.generateNews(body.scenarioId);
+  return { news };
+});
+//五十嵐が作ったものに置き換わる

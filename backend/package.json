@@ -8,9 +8,13 @@
     "start": "node .output/server/index.mjs"
   },
   "dependencies": {
+    "express": "^5.2.1",
     "nitropack": "^2.10.4"
   },
   "devDependencies": {
-    "typescript": "^5.9.0"
+    "@types/express": "^5.0.6",
+    "@types/node": "^25.0.9",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.9.3"
   }
 }
