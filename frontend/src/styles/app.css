@@ -1,0 +1,26 @@
+.appRoot { min-height: 100vh; display: flex; flex-direction: column; }
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  background: rgba(11,13,18,.65);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.brandTitle { font-size: 16px; font-weight: 800; letter-spacing: .3px; }
+.brandSub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.nav { display: flex; gap: 10px; }
+.navItem {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.navItemActive { color: var(--text); border-color: rgba(106,166,255,.55); }
+.main { width: 100%; max-width: 980px; margin: 0 auto; padding: 20px 14px 34px; flex: 1; }
+.footer { padding: 14px; text-align: center; color: var(--muted); border-top: 1px solid var(--line); }

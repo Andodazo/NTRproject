@@ -1,0 +1,33 @@
+.field { display: grid; gap: 8px; }
+.fieldLabel { font-size: 12px; color: var(--muted); }
+.fieldHint { font-size: 11px; color: rgba(170,178,197,.85); }
+
+.input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(0,0,0,.15);
+  color: var(--text);
+  outline: none;
+}
+.input:focus { border-color: rgba(106,166,255,.6); box-shadow: 0 0 0 3px rgba(106,166,255,.15); }
+
+.btn {
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-weight: 700;
+  letter-spacing: .2px;
+}
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+.btnPrimary {
+  background: linear-gradient(180deg, rgba(106,166,255,1), rgba(82,134,230,1));
+  color: #0b0d12;
+}
+.btnGhost {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--text);
+}

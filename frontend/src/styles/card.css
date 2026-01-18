@@ -1,0 +1,15 @@
+.card {
+  background: linear-gradient(180deg, rgba(19,24,36,.92), rgba(15,20,32,.92));
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 10px 30px rgba(0,0,0,.35);
+  overflow: hidden;
+}
+.cardTitle {
+  margin: 0;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  letter-spacing: .2px;
+}
+.cardBody { padding: 16px; }
