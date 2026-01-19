@@ -1,19 +1,33 @@
-// server/routes/api/news_generate.post.ts
+// 引数を (scenarioId, currentYearMonth) の 2 つに増やします
+export const generateNewsLogic = async (scenarioId: string, currentYearMonth: string) => {
+  console.log(`[AI Logic] ${currentYearMonth} のニュースを生成開始...`);
 
-// 他のファイルから呼び出せるように「関数」として export する
-export const generateNewsLogic = async (scenarioId: string) => {
-  // ここに本来のAI生成ロジックを書く（DB担当やAI担当がここを編集する）
-  console.log(`[Logic] シナリオ ${scenarioId} のニュースを生成中...`);
-  return `シナリオ ${scenarioId} のニュース：裏で生成されました。`;
+  // API仕様書に基づいた返却形式のモック
+  return {
+    issue: currentYearMonth,
+    articles: [
+      {
+        id: "a001",
+        category: "economy",
+        labelJa: "経済",
+        importance: 5,
+        headline: `${currentYearMonth}月のニュース見出し`,
+        body: "本文データ（AIが生成する場所）",
+        image: {
+          slot: 1,
+          contentType: "image/webp",
+          base64: "...", // 重要度上位4件に付与する仕様
+          alt: "イメージ画像"
+        }
+      }
+    ],
+    comment: "日本株式市場の解説コメント"
+  };
 };
 
-// APIエンドポイントとしての定義
 export default defineEventHandler(async (event) => {
-  const body = await readBody<{ scenarioId: string }>(event);
-  
-  // 上で定義した関数を呼び出す
-  const news = await generateNewsLogic(body.scenarioId);
-  
+  const body = await readBody<{ scenarioId: string, currentYearMonth: string }>(event);
+  const news = await generateNewsLogic(body.scenarioId, body.currentYearMonth);
   return { news };
 });
 //五十嵐が作ったものに置き換わる
