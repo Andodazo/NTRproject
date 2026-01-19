@@ -1,10 +1,24 @@
 {
   "compilerOptions": {
-    "target": "ES2022",
+    "target": "ESNext",
     "module": "ESNext",
-    "moduleResolution": "Bundler",
+    "moduleResolution": "node",
+    "types": ["node"],
     "strict": true,
+    "baseUrl": ".",
+    // ↓ ここがポイント：src から server に変更、または削除します
+    "rootDir": ".", 
+    "paths": {
+      "#imports": [".nitro/types/nitro-imports.d.ts"]
+    },
+    "esModuleInterop": true,
     "skipLibCheck": true,
-    "types": ["node"]
-  }
+    "forceConsistentCasingInFileNames": true,
+    "allowJs": true,
+    "noEmit": true
+  },
+  "include": [
+    "server/**/*",
+    ".nitro/types/nitro-imports.d.ts"
+  ]
 }
