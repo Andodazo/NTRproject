@@ -1,49 +1,42 @@
-// 自分のファイルの場所 (apiフォルダ) から見た、各ファイルへの正しい道筋を書きます
+// server/routes/api/advance.post.ts
 import { APP_MESSAGES } from '../../utils/messages'
 import { BusinessError } from '../../utils/BusinessError'
-import { aiLogic } from '../../utils/aiLogic'
-
-// ↓ もし repositories フォルダが server の直下にあるなら、このパスになります
 import { stockPriceRepository } from '../../repositories/stockPriceRepository'
 
+// aiLogic の代わりに、news_generate から関数を呼ぶ
+import { generateNewsLogic } from './news_generate.post'
+
 export default defineEventHandler(async (event) => {
-  // ... (あとのコードはそのまま)
   try {
     const body = await readBody<{ scenarioId: string; currentYearMonth: string }>(event);
-
-    // デバッグログ：ターミナルに表示されます
-    console.log('--- Request Body ---', body);
 
     if (!body?.scenarioId || !body?.currentYearMonth) {
       throw new BusinessError(APP_MESSAGES.ER004);
     }
 
-    // おそらくこのあたり（22行目付近）でエラーが起きています
+    // 1. 現在のデータを取得
     const stock = await stockPriceRepository.getLatestStockPrice(body.scenarioId);
-    const news = await aiLogic.generateNews(body.scenarioId);
+
+    // 2. 【シーケンス図の裏側処理】
+    // レスポンスを返した後に、裏で「次のニュース」を生成させる
+    event.waitUntil((async () => {
+      await generateNewsLogic(body.scenarioId);
+    })());
 
     return {
       ...APP_MESSAGES.ER003,
-      data: { stock, news }
+      data: {
+        nextMonth: "202602",
+        stock,
+        // ここでは「現在の」ニュースを返したい場合は、別途取得処理が必要
+        news: "現在のニュースを表示中..." 
+      }
     };
 
   } catch (error: any) {
-    // 【最重要】ターミナルに本当のエラー理由を出す
-    console.error('--- REAL ERROR DETAIL ---');
-    console.error(error); 
-    console.error('--------------------------');
-
     if (error instanceof BusinessError || error.name === 'BusinessError') {
       return error.appMessage;
     }
-
-    // curlのレスポンスに原因を含める（一時的）
-    throw createError({
-      statusCode: 500,
-      data: {
-        ...APP_MESSAGES.ER010,
-        originalError: error.message // ← これで理由がわかります
-      }
-    });
+    throw createError({ statusCode: 500, data: APP_MESSAGES.ER010 });
   }
 });
