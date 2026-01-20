@@ -1,48 +1,46 @@
 import { NewsResponse } from '../utils/types';
 
 /**
- * ローカル環境用：データをメモリ上で保持するための変数（金庫）
- * サーバーを再起動するまでデータはここに居座り続けます
+ * ローカル環境用：ニュースデータだけを保持し続ける変数
+ * サーバーが動いている間、AIが生成したニュースをここに溜めておきます
  */
-const newsCache: Record<string, NewsResponse> = {}; // ニュース保持用
-const userBalanceCache: Record<string, number> = {}; // 所持金保持用
+const newsCache: Record<string, NewsResponse> = {};
 
 export const stockPriceRepository = {
   
-  // --- ニュースの保持と取得 ---
+  // --- ニュース保持（バックエンドのメモリを使用） ---
 
-  /** 裏で作ったニュースをメモリに保持する */
   async savePreGeneratedNews(scenarioId: string, month: string, newsData: NewsResponse) {
     const key = `${scenarioId}-${month}`;
     newsCache[key] = newsData;
-    console.log(`[Memory] ${month} のニュースをメモリに保管しました`);
   },
 
-  /** 保持しているニュースがあれば取り出す */
-  async getCachedNews(scenarioId: string, month: string): Promise<NewsResponse | null> {
+  async getCachedNews(scenarioId: string, month: string) {
     const key = `${scenarioId}-${month}`;
     return newsCache[key] || null;
   },
 
-  // --- 資産・株価の処理 ---
+  // --- 資産・株価（ここからはDB担当・宇野さんの領域） ---
 
-  /** 初回：フロントから来た金額をメモリに保存 */
-  async initializeUserAccount(scenarioId: string, initialBalance: number) {
-    userBalanceCache[scenarioId] = initialBalance;
-    console.log(`[Memory] 初期金額 ${initialBalance}円 を記録しました`);
-    return { balance: initialBalance };
+  /** DBへ初期残高を登録 */
+  async initializeUserAccount(scenarioId: string, balance: number, month: string) {
+    console.log("[DB] initializeUserAccount 実行中...");
+    // 実際にはここで DB(user_log_trn) に INSERT 
+    return { balance };
   },
 
-  /** 現在の所持金をメモリから取得 */
+  /** DBから現在の資産額を取得 */
   async getUserStatus(scenarioId: string) {
-    return {
-      balance: userBalanceCache[scenarioId] || 0
-    };
+    console.log("[DB] getUserStatus 取得中...");
+    // 実際にはここで DB(simulation_result_trn) から SELECT
+    return { balance: 1000000 }; 
   },
 
-  /** DBから最新の株価を取得（現状はモック） */
+  /** DBから当月の株価を取得（記述書Step 5） */
   async getLatestStockPrice(scenarioId: string) {
-    return { scenarioId, price: 1500 }; 
+    console.log("[DB] getLatestStockPrice 取得中...");
+    // 実際にはここで DB(stock_price_monthly_mst) から SELECT
+    return { prices: [{ sector: "IT", price: 1500 }] }; 
   }
 };
 
