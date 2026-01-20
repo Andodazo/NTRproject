@@ -1,37 +1,60 @@
-import { NewsResponse } from '../utils/types';
+// server/repositories/stockPriceRepository.ts
+import mysql from "mysql2/promise";
 
-/** ニュース保持用のメモリキャッシュ（数値キー：202601等） */
-const newsCache: Record<string, NewsResponse> = {};
+// AIが生成したニュースを一時的に保存しておくメモリ（キャッシュ）
+const newsCache: Record<string, any> = {};
+
+// DB接続設定（宇野さんの portfolio.get.ts と完全に一致させています）
+const dbConfig = {
+  host: process.env.MYSQL_HOST || "db",
+  port: Number(process.env.MYSQL_PORT_INTERNAL || "3306"),
+  user: process.env.MYSQL_USER || "ntr",
+  password: process.env.MYSQL_PASSWORD || "ntrpass",
+  database: process.env.MYSQL_DATABASE || "ntr",
+};
 
 export const stockPriceRepository = {
-  
-  // --- ニュース保持ロジック（バックエンドのメモリを使用） ---
-  async savePreGeneratedNews(scenarioId: string, month: number, newsData: NewsResponse) {
+  // --- ニュースの保持（メモリ担当） ---
+  async savePreGeneratedNews(scenarioId: string, month: number, newsData: any) {
     newsCache[`${scenarioId}-${month}`] = newsData;
   },
-
   async getCachedNews(scenarioId: string, month: number) {
     return newsCache[`${scenarioId}-${month}`] || null;
   },
 
-  // --- 資産・株価ロジック（宇野さんのファイルが届き次第、実装を流し込む） ---
-
-  /** 初回登録：積立額(monthlySaving)を受け取れるように拡張 */
+  // --- 資産・株価の操作（DB担当：01_schema.sql の構造に準拠） ---
   async initializeUserAccount(scenarioId: string, balance: number, monthlySaving: number, month: number) {
-    console.log(`[DB] 初期登録: 資産${balance}円 / 月積立${monthlySaving}円`);
-    // TODO: 宇野さんのDB挿入処理（INSERT INTO ...）
-    return { balance };
+    const conn = await mysql.createConnection(dbConfig);
+    try {
+      // scenario_trnテーブルに「初期投資額」とフロントから来た「月積立額」を保存
+      await conn.execute(
+        `INSERT INTO scenario_trn (scenario_id, user_id, years_start, initial_investment, monthly_savings_amount) VALUES (?, ?, ?, ?, ?)`,
+        [scenarioId, 1, month.toString(), balance, monthlySaving]
+      );
+      return { balance };
+    } finally { await conn.end(); }
   },
 
   async getUserStatus(scenarioId: string) {
-    console.log(`[DB] 最新資産状況を取得中...`);
-    // TODO: 宇野さんのDB取得処理（SELECT ...）
-    return { balance: 1000000 }; 
+    const conn = await mysql.createConnection(dbConfig);
+    try {
+      // ユーザーの最新の残高（初期投資額）を取得
+      const [rows] = await conn.execute<any[]>(
+        `SELECT initial_investment AS balance FROM scenario_trn WHERE scenario_id = ?`, [scenarioId]
+      );
+      return { balance: rows[0]?.balance || 0 };
+    } finally { await conn.end(); }
   },
 
   async getLatestStockPrice(scenarioId: string) {
-    console.log(`[DB] 最新株価を取得中...`);
-    // TODO: 宇野さんのDB株価取得処理（SELECT ...）
-    return { prices: [{ sector: "IT", price: 1500 }] }; 
+    const conn = await mysql.createConnection(dbConfig);
+    try {
+      // 最新の年月の株価データを全業界分取得
+      const [rows] = await conn.execute<any[]>(
+        `SELECT industry_id, stock_price FROM stock_price_monthly_mst WHERE years = (SELECT MAX(years) FROM stock_price_monthly_mst)`,
+        []
+      );
+      return { prices: rows };
+    } finally { await conn.end(); }
   }
 };
