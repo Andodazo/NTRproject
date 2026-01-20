@@ -1,43 +1,49 @@
-// API仕様書に基づくニュース記事の構造
-export interface NewsArticle {
-  id: string;
-  category: string;
-  labelJa: string;
-  importance: number; // 1〜5
-  headline: string;
-  body: string;
-  image?: {
-    slot: number; // 1〜4
-    contentType: string; // image/webp 等
-    base64: string;
-    alt: string;
-  };
-}
+// server/utils/types.ts
 
-// ニュース全体のレスポンス
+/**
+ * AIから生成・中継されるニュースのデータ構造
+ * API仕様書の「JSON返却形式」に準拠
+ */
 export interface NewsResponse {
-  issue: string; // YYYY-MM
-  articles: NewsArticle[];
-  comment: string;
+  issue: string;      // 対象年月 (YYYY-MM)
+  articles: Array<{
+    id: string;
+    category: string;
+    labelJa: string;
+    importance: number;
+    headline: string;
+    body: string;
+    image?: {
+      slot: number;
+      contentType: string;
+      base64: string;
+      alt: string;
+    };
+  }>;
+  comment: string;    // 日本株式市場の解説コメント
 }
 
-// ユーザーの資産状況（DB連携用）
-export interface UserStatus {
+/**
+ * DBから取得・中継される株価のデータ構造
+ */
+export interface StockResponse {
   scenarioId: string;
-  balance: number;   // 所持金
-  assets: number;    // 総資産（評価額込み）
+  prices: Array<{
+    sector: string;   // 業界名
+    price: number;    // 株価指数
+  }>;
 }
 
-// APIレスポンス全体の型（フロントへ返す用）
+/**
+ * フロントへ送る最終的な「箱詰め」データの型
+ */
 export interface AdvanceApiResponse {
-  id: string;
-  level: string;
-  message: string;
+  id: string;         // メッセージID (ER003など)
   data: {
     issue: string;
     balance: number;
-    stock: any; // 宇野さん担当
-    news: NewsResponse; // 五十嵐さん担当
-    nextMonth: string;
+    stock: StockResponse;
+    news: NewsResponse;
+    nextMonth: string; // 次回リクエスト用の予約年月
   };
 }
