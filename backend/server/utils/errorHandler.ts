@@ -1,19 +1,29 @@
 import { APP_MESSAGES } from './messages'
 import { BusinessError } from './BusinessError'
 
+/**
+ * 全てのAPIエラーを集約して処理するハンドラー
+ * フロントエンドに返すJSONの形を整える役割
+ */
 export const handleApiError = (error: any) => {
-  // サーバー側のログ（裏側）には詳細を残す
-  console.error('--- [Backend Detail Log] ---');
-  console.error(error);
-
-  // フロント（表側）に返す内容を判定
-  if (error instanceof BusinessError || error.name === 'BusinessError') {
-    return error.appMessage;
+  // 1. 自分で投げた「BusinessError（業務エラー）」の場合
+  if (error instanceof BusinessError) {
+    console.warn(`[Business Error] ${error.messageCode}: ${error.message}`);
+    return {
+      id: error.messageCode,
+      level: 'warn',
+      message: error.message,
+      data: null
+    };
   }
 
-  // それ以外は仕様書に基づき、詳細を隠して「想定外のエラー」を返す
-  return APP_MESSAGES.ER010;
-};
+  // 2. それ以外の予期せぬバグ（システムエラー）の場合
+  console.error('[System Error]', error);
+  return {
+    ...APP_MESSAGES.ER010, // 「不明なエラーが発生しました」
+    data: null
+  };
+}
 
 //役割: try-catch で捕まえたエラーを、**「利用者にどう見せるか」**最終判断を下します。
 

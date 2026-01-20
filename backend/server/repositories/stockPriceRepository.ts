@@ -1,37 +1,48 @@
-// server/repositories/stockPriceRepository.ts
+import { NewsResponse } from '../utils/types';
+
+/**
+ * ローカル環境用：データをメモリ上で保持するための変数（金庫）
+ * サーバーを再起動するまでデータはここに居座り続けます
+ */
+const newsCache: Record<string, NewsResponse> = {}; // ニュース保持用
+const userBalanceCache: Record<string, number> = {}; // 所持金保持用
 
 export const stockPriceRepository = {
-  // 指定年月の株価を取得（既存）
-  async getLatestStockPrice(scenarioId: string) {
-    return { scenarioId, price: 1500 }; 
+  
+  // --- ニュースの保持と取得 ---
+
+  /** 裏で作ったニュースをメモリに保持する */
+  async savePreGeneratedNews(scenarioId: string, month: string, newsData: NewsResponse) {
+    const key = `${scenarioId}-${month}`;
+    newsCache[key] = newsData;
+    console.log(`[Memory] ${month} のニュースをメモリに保管しました`);
   },
 
-  // ユーザーの資産状況を取得（既存）
+  /** 保持しているニュースがあれば取り出す */
+  async getCachedNews(scenarioId: string, month: string): Promise<NewsResponse | null> {
+    const key = `${scenarioId}-${month}`;
+    return newsCache[key] || null;
+  },
+
+  // --- 資産・株価の処理 ---
+
+  /** 初回：フロントから来た金額をメモリに保存 */
+  async initializeUserAccount(scenarioId: string, initialBalance: number) {
+    userBalanceCache[scenarioId] = initialBalance;
+    console.log(`[Memory] 初期金額 ${initialBalance}円 を記録しました`);
+    return { balance: initialBalance };
+  },
+
+  /** 現在の所持金をメモリから取得 */
   async getUserStatus(scenarioId: string) {
     return {
-      scenarioId,
-      balance: 1000000,
-      assets: 1000000
+      balance: userBalanceCache[scenarioId] || 0
     };
   },
 
-  /**
-   * 【新規追加】初回プレイ時のアカウント初期化
-   * 処理機能記述に基づき、フロントから受け取った初期金額をDBにINSERTする
-   */
-  async initializeUserAccount(scenarioId: string, initialBalance: number, startMonth: string) {
-    console.log(`[DB-Repository] シナリオ ${scenarioId} を ${initialBalance}円で開始月 ${startMonth} に登録します`);
-    // 宇野さんがここに INSERT 処理を書く
-    return { balance: initialBalance, totalAssets: initialBalance };
-  },
-
-  /**
-   * 【新規追加】裏で作ったニュースをDBに予約保存する
-   * 処理機能記述 Step 9 の「セーブデータ保存」に相当
-   */
-  async savePreGeneratedNews(scenarioId: string, month: string, newsData: any) {
-    console.log(`[DB-Repository] ${month} 分のニュースを予約エリアに保存しました`);
-    // 宇野さんがここに UPDATE/INSERT 処理を書く
+  /** DBから最新の株価を取得（現状はモック） */
+  async getLatestStockPrice(scenarioId: string) {
+    return { scenarioId, price: 1500 }; 
   }
 };
 

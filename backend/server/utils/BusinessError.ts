@@ -1,11 +1,18 @@
+/**
+ * 業務エラー専用のクラス
+ * messageCode（ER001など）を保持できるように拡張
+ */
 export class BusinessError extends Error {
-  constructor(public appMessage: AppMessage) {
-    super(appMessage.message);
-    this.name = 'BusinessError';
+  public readonly messageCode: string;
+
+  constructor(messageData: { id: string; message: string }) {
+    super(messageData.message);
+    this.messageCode = messageData.id;
+    
+    // TypeScriptの継承におけるお作法（instanceofを正しく動作させるため）
     Object.setPrototypeOf(this, BusinessError.prototype);
   }
 }
-
 //役割: プログラムの中で「入力が足りない」「お金が足りない」といった、システムが想定している**「業務上の失敗」**を表現します。
 
 //特徴:
