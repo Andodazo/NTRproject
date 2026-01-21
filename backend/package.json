@@ -8,6 +8,7 @@
     "start": "node .output/server/index.mjs"
   },
   "dependencies": {
+    "@google/generative-ai": "^0.24.1",
     "express": "^5.2.1",
     "mysql2": "^3.16.1",
     "nitropack": "^2.10.4"
