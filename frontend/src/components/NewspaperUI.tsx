@@ -2,7 +2,7 @@
 import React, { useMemo } from "react"
 
 // --------------------
-// Types (api.ts に寄せる)
+// Types
 // --------------------
 export type NewsIssue = {
   paperName: string
@@ -33,58 +33,43 @@ type Props = {
   articles?: NewsArticle[]
   className?: string
 
-  // 新聞表示エリア（この枠の中で新聞だけスクロール）
-  // BuyPage 側の枠に合わせたい時に使う
+  // この枠の中で新聞だけスクロール
   viewportWidth?: number | string
   viewportHeight?: number | string
+
+  // ページを大きくして記事が小さくなりすぎるのを防ぐ
+  pageWidth?: number
+  pageHeight?: number
+  pageGap?: number
 }
 
-/**
- * 目的：見本画像（2ページの枠配置）を優先して“崩れない”新聞UI
- * - 2ページ固定キャンバス
- * - 右ページ右上：新聞名/日付を「専用領域」に固定（記事に被らない）
- * - 記事枠は見本の形に寄せた固定スロット（サイズ違いあり）
- * - 写真枠は必ず4つ（slot 1..4）を所定位置に出す（なければ灰枠）
- * - 新聞だけ縦横スクロール（親の中）
- */
-
 // --------------------
-// Base sizes（定義書ベース＋見た目優先微調整）
+// Tunables
 // --------------------
-const PAGE_W = 610
-const PAGE_H = 1022
-const PAGE_GAP = 6
+const DEFAULT_PAGE_W = 820
+const DEFAULT_PAGE_H = 1120
+const DEFAULT_PAGE_GAP = 18
 
-// 外側余白（新聞キャンバスの余白）
-const OUTER_PAD = 10
+const OUTER_PAD = 12
 
-// ページ内の二重枠の内側余白（灰色のフチが太い想定）
-const PAGE_PAD = 10
+const BORDER_OUT = 2
+const BORDER_IN = 3
 
-// 右上の「新聞名/日付」専用領域（記事に被らない）
-const MAST_W = 76
-const MAST_NAME_H = 394
-const MAST_DATE_H = 94
+const BG = "#cfcfcf"
+const PAPER_BG = "#fff"
 
-// 右ページ：新聞名領域の左にある細い縦バー（見本の“見出し”縦帯っぽい）
-const R_SIDE_STRIP_W = 58
+const HEAD_H = 74
+const HEAD_FONT = 34
+const BODY_FONT = 16
 
-// 見出し帯
-const HEAD_H = 62
+// 右上の「新聞名/日付」列
+const MAST_COL_W = 110
+const MAST_NAME_H = 420
+const MAST_DATE_H = 130
 
-// 本文
-const BODY_FONT = 14
-
-// 写真枠（見本っぽさ優先：横長/正方形を使い分け）
-const PHOTO_WIDE = { w: 300, h: 170 } // 右上（slot1）用
-const PHOTO_SQ = { w: 190, h: 190 } // slot2,3,4
-
-// --------------------
-// 追い込み用微調整（ズレたらここだけ触る）
-// --------------------
-const TUNE_BORDER = 2 // 太枠線
-const TUNE_GUTTER = 10 // 枠同士の隙間
-const TUNE_INNER_GUTTER = 8 // 記事内の写真と本文の間
+// 写真枠（レイアウトイメージ基準で “端に寄せる”）
+const PHOTO_TOP_W = 1 // 右上の写真セルはセルを全面に使う（この値は使わない）
+const PHOTO_BOX = { w: 300, h: 190 } // 記事5/8/4の写真サイズ
 
 // --------------------
 // Helpers
@@ -110,10 +95,8 @@ function normalizeArticles(input: NewsArticle[] | undefined, need: number): News
     else {
       out.push({
         id: `dummy-${i + 1}`,
-        headline: `サンプル見出し ${i + 1}`,
+        headline: `記事${i + 1} 見出し`,
         body: "（本文省略）",
-        category: "sample",
-        labelJa: "サンプル",
         importance: 0,
       })
     }
@@ -125,89 +108,70 @@ function pickImageBySlot(all: NewsArticle[], slotNo: 1 | 2 | 3 | 4) {
   return all.find((a) => a.image?.slot === slotNo)?.image
 }
 
-function dataUrl(img?: { contentType?: string; base64?: string }) {
+function toDataUrl(img?: { contentType?: string; base64?: string }) {
   if (!img?.base64) return ""
   return `data:${img.contentType ?? "image/webp"};base64,${img.base64}`
 }
 
-type Rect = { x: number; y: number; w: number; h: number }
-
-function Box({
-  rect,
-  className,
-  style,
+// --------------------
+// Small UI parts
+// --------------------
+function Frame({
   children,
-}: {
-  rect: Rect
-  className?: string
-  style?: React.CSSProperties
-  children?: React.ReactNode
-}) {
-  return (
-    <div
-      className={className ?? ""}
-      style={{
-        position: "absolute",
-        left: rect.x,
-        top: rect.y,
-        width: rect.w,
-        height: rect.h,
-        ...style,
-      }}
-    >
-      {children}
-    </div>
-  )
-}
-
-function VText({
-  text,
-  fontSize = BODY_FONT,
-  bold,
-  className,
   style,
 }: {
-  text: string
-  fontSize?: number
-  bold?: boolean
-  className?: string
+  children: React.ReactNode
   style?: React.CSSProperties
 }) {
   return (
     <div
-      className={className ?? ""}
       style={{
-        writingMode: "vertical-rl",
-        textOrientation: "mixed",
-        fontSize,
-        lineHeight: 1.35,
-        fontWeight: bold ? 800 : 400,
-        color: "#000",
+        background: BG,
+        border: `${BORDER_OUT}px solid #000`,
+        padding: 10,
+        boxSizing: "border-box",
         ...style,
       }}
     >
-      {text}
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          background: BG,
+          border: `${BORDER_IN}px solid #000`,
+          boxSizing: "border-box",
+          padding: 10,
+        }}
+      >
+        <div
+          style={{
+            width: "100%",
+            height: "100%",
+            background: BG,
+            border: `${BORDER_OUT}px solid #000`,
+            boxSizing: "border-box",
+            padding: 10,
+          }}
+        >
+          <div style={{ width: "100%", height: "100%", position: "relative" }}>{children}</div>
+        </div>
+      </div>
     </div>
   )
 }
 
-function HTitle({
-  text,
-  fontSize = 32,
-}: {
-  text: string
-  fontSize?: number
-}) {
+function HeaderBar({ text }: { text: string }) {
   return (
     <div
       style={{
         height: HEAD_H,
-        background: "#cfcfcf",
-        borderBottom: `${TUNE_BORDER}px solid #000`,
+        background: BG,
+        borderBottom: `${BORDER_OUT}px solid #000`,
         display: "flex",
         alignItems: "center",
-        padding: "0 10px",
-        fontSize,
+        padding: "0 14px",
+        boxSizing: "border-box",
+        fontSize: HEAD_FONT,
         fontWeight: 900,
         color: "#000",
         overflow: "hidden",
@@ -220,283 +184,83 @@ function HTitle({
   )
 }
 
-function VTitleBar({
-  text,
-  w,
-}: {
-  text: string
-  w: number
-}) {
+function VBody({ text }: { text: string }) {
   return (
     <div
       style={{
-        width: w,
+        writingMode: "vertical-rl",
+        textOrientation: "mixed",
+        fontSize: BODY_FONT,
+        lineHeight: 1.45,
+        color: "#000",
         height: "100%",
-        background: "#cfcfcf",
-        borderLeft: `${TUNE_BORDER}px solid #000`,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
+        overflow: "hidden",
       }}
     >
-      <VText text={text} fontSize={34} bold />
+      {text}
     </div>
   )
 }
 
-function PhotoFrame({
-  rect,
+function PhotoBox({
   img,
   label = "写真",
-  fit = "cover",
+  style,
 }: {
-  rect: Rect
   img?: { contentType?: string; base64?: string; alt?: string }
   label?: string
-  fit?: "cover" | "contain"
+  style?: React.CSSProperties
 }) {
-  const src = dataUrl(img)
+  const src = toDataUrl(img)
   return (
-    <Box
-      rect={rect}
+    <div
       style={{
-        border: `${TUNE_BORDER}px solid #000`,
-        background: "#cfcfcf",
+        background: BG,
+        border: `${BORDER_OUT}px solid #000`,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
         overflow: "hidden",
+        color: "#000",
+        ...style,
       }}
     >
       {src ? (
         <img
           src={src}
           alt={img?.alt ?? "photo"}
-          style={{ width: "100%", height: "100%", objectFit: fit }}
+          style={{ width: "100%", height: "100%", objectFit: "cover" }}
         />
       ) : (
-        <span style={{ fontSize: 14, color: "#000" }}>{label}</span>
+        <span style={{ fontSize: 16 }}>{label}</span>
       )}
-    </Box>
+    </div>
   )
 }
 
-type ArticleLayout = {
-  // 記事全体枠
-  outer: Rect
-  // 見出し（横帯）を使うか
-  hasHeader: boolean
-  // 見出し縦帯を右側に付ける（見本の縦「見出し」っぽい）
-  rightVBarW?: number
-  // 写真枠（固定4枠のうちどれを置くか）
-  photoSlot?: 1 | 2 | 3 | 4
-  // 写真枠の座標（outer内の相対）
-  photoRect?: Rect
-  // 本文領域（outer内の相対）
-  bodyRect: Rect
-  // 見出し文字の向き（見本は基本横）
-  headerFont?: number
-}
-
-// --------------------
-// Layout template (見本画像の枠配置を優先)
-// ※各Rectは「ページの内側キャンバス」座標系（0,0..pageInnerW,pageInnerH）
-// --------------------
-function buildLayouts(pageInnerW: number, pageInnerH: number) {
-  const G = TUNE_GUTTER
-
-  // 左ページ：上下2段 + 右上ブロックは“細い縦見出し帯＋大枠”の構造に寄せる
-  const L_TOP_H = Math.round(pageInnerH * 0.50) - Math.floor(G / 2)
-  const L_BTM_Y = L_TOP_H + G
-  const L_BTM_H = pageInnerH - L_BTM_Y
-
-  const L_TOP_LEFT_W = Math.round(pageInnerW * 0.42) - Math.floor(G / 2)
-  const L_TOP_RIGHT_X = L_TOP_LEFT_W + G
-  const L_TOP_RIGHT_W = pageInnerW - L_TOP_RIGHT_X
-
-  const L_BTM_LEFT_W = Math.round(pageInnerW * 0.62) - Math.floor(G / 2)
-  const L_BTM_RIGHT_X = L_BTM_LEFT_W + G
-  const L_BTM_RIGHT_W = pageInnerW - L_BTM_RIGHT_X
-
-  // 右ページ：右側に「縦見出し帯 + 新聞名/日付専用領域」
-  const R_RESERVED = MAST_W + R_SIDE_STRIP_W + G
-  const R_CONTENT_W = pageInnerW - R_RESERVED
-
-  const R_TOP_H = Math.round(pageInnerH * 0.56) - Math.floor(G / 2)
-  const R_BTM_Y = R_TOP_H + G
-  const R_BTM_H = pageInnerH - R_BTM_Y
-
-  // 右ページ：右側に“全文が縦に続く記事列”を置く（見本の右列）
-  const R_RIGHT_COL_W = Math.round(R_CONTENT_W * 0.32)
-  const R_LEFT_AREA_W = R_CONTENT_W - R_RIGHT_COL_W - G
-
-  // 右ページ：下段は2分割（左小・右大）
-  const R_BTM_LEFT_W = Math.round(R_LEFT_AREA_W * 0.42)
-  const R_BTM_RIGHT_X = R_BTM_LEFT_W + G
-  const R_BTM_RIGHT_W = R_LEFT_AREA_W - R_BTM_RIGHT_X
-
-  // 左ページ記事（4つ）
-  const L1: ArticleLayout = {
-    outer: { x: 0, y: 0, w: L_TOP_LEFT_W, h: L_TOP_H },
-    hasHeader: false, // 見本の左上は“見出し帯無し”っぽいので無し寄り
-    bodyRect: { x: 10, y: 10, w: L_TOP_LEFT_W - 20, h: L_TOP_H - 20 },
-  }
-
-  // 左上右：見出し帯 + 写真(slot4) + 本文
-  const L2: ArticleLayout = {
-    outer: { x: L_TOP_RIGHT_X, y: 0, w: L_TOP_RIGHT_W, h: L_TOP_H },
-    hasHeader: true,
-    headerFont: 30,
-    // 右上は小さい写真（見本の「写真」位置に寄せる）
-    photoSlot: 4,
-    photoRect: { x: 18, y: HEAD_H + 14, w: PHOTO_SQ.w, h: PHOTO_SQ.h },
-    bodyRect: {
-      x: 18 + PHOTO_SQ.w + TUNE_INNER_GUTTER,
-      y: HEAD_H + 14,
-      w: L_TOP_RIGHT_W - (18 + PHOTO_SQ.w + TUNE_INNER_GUTTER) - 18,
-      h: L_TOP_H - (HEAD_H + 14) - 18,
-    },
-  }
-
-  // 左下左：見出し帯 + 写真(slot3) + 本文（見本の左下“写真が左”）
-  const L3: ArticleLayout = {
-    outer: { x: 0, y: L_BTM_Y, w: L_BTM_LEFT_W, h: L_BTM_H },
-    hasHeader: true,
-    headerFont: 30,
-    photoSlot: 3,
-    photoRect: { x: 18, y: HEAD_H + 18, w: PHOTO_SQ.w, h: PHOTO_SQ.h },
-    bodyRect: {
-      x: 18 + PHOTO_SQ.w + TUNE_INNER_GUTTER,
-      y: HEAD_H + 18,
-      w: L_BTM_LEFT_W - (18 + PHOTO_SQ.w + TUNE_INNER_GUTTER) - 18,
-      h: L_BTM_H - (HEAD_H + 18) - 18,
-    },
-  }
-
-  // 左下右：見出し帯 + 本文（縦長寄り）
-  const L4: ArticleLayout = {
-    outer: { x: L_BTM_RIGHT_X, y: L_BTM_Y, w: L_BTM_RIGHT_W, h: L_BTM_H },
-    hasHeader: true,
-    headerFont: 28,
-    bodyRect: { x: 18, y: HEAD_H + 18, w: L_BTM_RIGHT_W - 36, h: L_BTM_H - HEAD_H - 36 },
-  }
-
-  // 右ページ記事（4つ）
-  // 右上左：メイン記事（見出し帯 + 横長写真 slot1 + 本文）
-  const R1: ArticleLayout = {
-    outer: { x: 0, y: 0, w: R_LEFT_AREA_W, h: R_TOP_H },
-    hasHeader: true,
-    headerFont: 30,
-    photoSlot: 1,
-    photoRect: { x: 18, y: HEAD_H + 16, w: PHOTO_WIDE.w, h: PHOTO_WIDE.h },
-    bodyRect: {
-      x: 18 + PHOTO_WIDE.w + TUNE_INNER_GUTTER,
-      y: HEAD_H + 16,
-      w: R_LEFT_AREA_W - (18 + PHOTO_WIDE.w + TUNE_INNER_GUTTER) - 18,
-      h: R_TOP_H - (HEAD_H + 16) - 18,
-    },
-  }
-
-  // 右ページ右列：全文縦列（見本の右側の長い記事）
-  const R2: ArticleLayout = {
-    outer: { x: R_LEFT_AREA_W + G, y: 0, w: R_RIGHT_COL_W, h: pageInnerH },
-    hasHeader: true,
-    headerFont: 26,
-    bodyRect: { x: 18, y: HEAD_H + 18, w: R_RIGHT_COL_W - 36, h: pageInnerH - HEAD_H - 36 },
-  }
-
-  // 右ページ下左：小記事（見出し帯 + 写真 slot2 + 本文 + 小さい縦テキスト感）
-  const R3: ArticleLayout = {
-    outer: { x: 0, y: R_BTM_Y, w: R_BTM_LEFT_W, h: R_BTM_H },
-    hasHeader: true,
-    headerFont: 28,
-    photoSlot: 2,
-    photoRect: { x: 18, y: HEAD_H + 18, w: PHOTO_SQ.w, h: PHOTO_SQ.h },
-    bodyRect: {
-      x: 18 + PHOTO_SQ.w + TUNE_INNER_GUTTER,
-      y: HEAD_H + 18,
-      w: R_BTM_LEFT_W - (18 + PHOTO_SQ.w + TUNE_INNER_GUTTER) - 18,
-      h: R_BTM_H - (HEAD_H + 18) - 18,
-    },
-  }
-
-  // 右ページ下右：大記事（見出し帯 + 本文が太め）
-  const R4: ArticleLayout = {
-    outer: { x: R_BTM_RIGHT_X, y: R_BTM_Y, w: R_BTM_RIGHT_W, h: R_BTM_H },
-    hasHeader: true,
-    headerFont: 28,
-    bodyRect: { x: 18, y: HEAD_H + 18, w: R_BTM_RIGHT_W - 36, h: R_BTM_H - HEAD_H - 36 },
-  }
-
-  return {
-    left: [L1, L2, L3, L4],
-    right: [R1, R2, R3, R4],
-    rightMeta: {
-      // 右ページ：記事領域（=右上の新聞名/日付や縦帯を除いた領域）
-      contentW: R_CONTENT_W,
-      stripW: R_SIDE_STRIP_W,
-      reservedW: R_RESERVED,
-    },
-  }
-}
-
-function Article({
-  layout,
-  article,
-  allArticles,
-  fallbackHeader,
+function ArticleCard({
+  header,
+  children,
+  noHeader,
 }: {
-  layout: ArticleLayout
-  article: NewsArticle
-  allArticles: NewsArticle[]
-  fallbackHeader: string
+  header: string
+  children: React.ReactNode
+  noHeader?: boolean
 }) {
-  const headline = safeText(article.headline) || fallbackHeader
-  const body = safeText(article.body) || "（本文省略）"
-
-  const img =
-    layout.photoSlot ? pickImageBySlot(allArticles, layout.photoSlot) : undefined
-
   return (
-    <Box
-      rect={layout.outer}
+    <div
       style={{
-        border: `${TUNE_BORDER}px solid #000`,
-        background: "#fff",
+        background: PAPER_BG,
+        border: `${BORDER_OUT}px solid #000`,
         overflow: "hidden",
+        display: "grid",
+        gridTemplateRows: noHeader ? "1fr" : `${HEAD_H}px 1fr`,
+        minHeight: 0,
       }}
     >
-      {layout.hasHeader ? <HTitle text={headline} fontSize={layout.headerFont ?? 30} /> : null}
-
-      {/* body area */}
-      <div
-        style={{
-          position: "relative",
-          width: "100%",
-          height: layout.hasHeader ? `calc(100% - ${HEAD_H}px)` : "100%",
-          background: "#fff",
-        }}
-      >
-        {/* 写真枠 */}
-        {layout.photoRect && layout.photoSlot ? (
-          <PhotoFrame
-            rect={layout.photoRect}
-            img={img}
-            fit={layout.photoSlot === 1 ? "cover" : "cover"}
-          />
-        ) : null}
-
-        {/* 本文（縦書き） */}
-        <Box
-          rect={layout.bodyRect}
-          style={{
-            overflow: "hidden",
-          }}
-        >
-          <VText text={body} fontSize={BODY_FONT} />
-        </Box>
-      </div>
-    </Box>
+      {noHeader ? null : <HeaderBar text={header} />}
+      <div style={{ minHeight: 0 }}>{children}</div>
+    </div>
   )
 }
 
@@ -508,39 +272,39 @@ export function NewspaperUI({
   articles,
   className,
   viewportWidth = "100%",
-  viewportHeight = PAGE_H + OUTER_PAD * 2,
+  viewportHeight = 720,
+  pageWidth = DEFAULT_PAGE_W,
+  pageHeight = DEFAULT_PAGE_H,
+  pageGap = DEFAULT_PAGE_GAP,
 }: Props) {
-  const normalized = useMemo(() => normalizeArticles(articles, 8), [articles])
+  const a = useMemo(() => normalizeArticles(articles, 8), [articles])
 
-  // 重要度順に割り当て（枠の大きい所へ優先配置）
-  // 右ページ：R1(最大) R2(右列) R4(大) R3(小)
-  // 左ページ：L2(大) L3(大) L1(中) L4(縦長)
-  const a = normalized
-  const map = {
-    R1: a[0],
-    R2: a[1],
-    R4: a[2],
-    R3: a[3],
-    L2: a[4],
-    L3: a[5],
-    L1: a[6],
-    L4: a[7],
-  }
+  // レイアウトイメージ準拠の割り当て
+  // 右: 記事1/2/3/4（重要）
+  // 左: 記事5/6/7/8（残り）
+  const A1 = a[0]
+  const A2 = a[1]
+  const A3 = a[2]
+  const A4 = a[3]
+  const A5 = a[4]
+  const A6 = a[5]
+  const A7 = a[6]
+  const A8 = a[7]
 
-  const innerW = PAGE_W * 2 + PAGE_GAP + OUTER_PAD * 2
-  const innerH = PAGE_H + OUTER_PAD * 2
-
-  const pageInnerW = PAGE_W - PAGE_PAD * 2
-  const pageInnerH = PAGE_H - PAGE_PAD * 2
-
-  const layouts = buildLayouts(pageInnerW, pageInnerH)
+  // 写真スロット割り当て（あなたの JSON slot 1..4 を想定）
+  const IMG1 = pickImageBySlot(a, 1) // 右上の写真セル
+  const IMG2 = pickImageBySlot(a, 2) // 記事4写真
+  const IMG3 = pickImageBySlot(a, 3) // 記事8写真
+  const IMG4 = pickImageBySlot(a, 4) // 記事5写真
 
   const paperName = safeText(issue?.paperName) || "日本経済新聞（架空）"
   const dateText = fmtDate(issue) || "2023-06-01 木曜"
 
+  const innerW = pageWidth * 2 + pageGap + OUTER_PAD * 2
+  const innerH = pageHeight + OUTER_PAD * 2
+
   return (
     <div className={className ?? ""}>
-      {/* 新聞だけ縦横スクロール */}
       <div
         style={{
           width: viewportWidth,
@@ -550,7 +314,6 @@ export function NewspaperUI({
           border: "1px solid #000",
         }}
       >
-        {/* これが横スクロールの鍵：内側を必ず2ページ幅にする */}
         <div
           style={{
             position: "relative",
@@ -559,188 +322,335 @@ export function NewspaperUI({
             height: innerH,
           }}
         >
-          {/* キャンバス余白 */}
           <div
             style={{
               position: "absolute",
               left: OUTER_PAD,
               top: OUTER_PAD,
-              width: PAGE_W * 2 + PAGE_GAP,
-              height: PAGE_H,
+              width: pageWidth * 2 + pageGap,
+              height: pageHeight,
+              display: "flex",
+              gap: pageGap,
             }}
           >
-            {/* ========== Left Page ========== */}
-            <div
-              style={{
-                position: "absolute",
-                left: 0,
-                top: 0,
-                width: PAGE_W,
-                height: PAGE_H,
-                background: "#cfcfcf",
-                border: "1px solid #000",
-                padding: PAGE_PAD,
-                boxSizing: "border-box",
-              }}
-            >
+            {/* =========================
+                LEFT PAGE (記事6/5/8/7)
+               ========================= */}
+            <Frame style={{ width: pageWidth, height: pageHeight }}>
               <div
                 style={{
-                  position: "relative",
                   width: "100%",
                   height: "100%",
-                  background: "#cfcfcf",
-                  border: `${TUNE_BORDER}px solid #000`,
-                  boxSizing: "border-box",
+                  display: "grid",
+                  gridTemplateColumns: "1.05fr 0.95fr",
+                  gridTemplateRows: "0.46fr 0.54fr",
+                  gap: 12,
+                  minHeight: 0,
                 }}
               >
-                <div style={{ position: "absolute", inset: PAGE_PAD, background: "#cfcfcf" }}>
-                  <div style={{ position: "relative", width: "100%", height: "100%" }}>
-                    {/* 左ページ4記事（見本寄せ） */}
-                    <Article layout={layouts.left[0]} article={map.L1} allArticles={a} fallbackHeader="見出し" />
-                    <Article layout={layouts.left[1]} article={map.L2} allArticles={a} fallbackHeader="見出し" />
-                    <Article layout={layouts.left[2]} article={map.L3} allArticles={a} fallbackHeader="見出し" />
-                    <Article layout={layouts.left[3]} article={map.L4} allArticles={a} fallbackHeader="見出し" />
+                {/* 上段 左：記事6本文（見出し無し） */}
+                <ArticleCard header={A6.headline || "記事6"} noHeader>
+                  <div style={{ padding: 14, height: "100%", boxSizing: "border-box" }}>
+                    <VBody text={safeText(A6.body) || "（本文省略）"} />
+                  </div>
+                </ArticleCard>
 
-                    {/* 左下の小さいフッター（見本の左下っぽく） */}
+                {/* 上段 右：左に「記事6見出し」縦帯 + 右に記事5 */}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "74px 1fr",
+                    gap: 12,
+                    minHeight: 0,
+                  }}
+                >
+                  {/* 記事6 見出し縦帯 */}
+                  <div
+                    style={{
+                      background: PAPER_BG,
+                      border: `${BORDER_OUT}px solid #000`,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: 6,
+                      boxSizing: "border-box",
+                    }}
+                  >
                     <div
                       style={{
-                        position: "absolute",
-                        left: 6,
-                        bottom: 2,
-                        fontSize: 12,
+                        writingMode: "vertical-rl",
+                        textOrientation: "mixed",
+                        fontSize: 28,
+                        fontWeight: 900,
                         color: "#000",
+                        lineHeight: 1.1,
                       }}
                     >
-                      {paperName} / {dateText}
+                      {safeText(A6.headline) || "記事6 見出し"}
                     </div>
                   </div>
-                </div>
-              </div>
-            </div>
 
-            {/* ========== Right Page ========== */}
-            <div
-              style={{
-                position: "absolute",
-                left: PAGE_W + PAGE_GAP,
-                top: 0,
-                width: PAGE_W,
-                height: PAGE_H,
-                background: "#cfcfcf",
-                border: "1px solid #000",
-                padding: PAGE_PAD,
-                boxSizing: "border-box",
-              }}
-            >
-              <div
-                style={{
-                  position: "relative",
-                  width: "100%",
-                  height: "100%",
-                  background: "#cfcfcf",
-                  border: `${TUNE_BORDER}px solid #000`,
-                  boxSizing: "border-box",
-                }}
-              >
-                {/* 内側キャンバス */}
-                <div style={{ position: "absolute", inset: PAGE_PAD, background: "#cfcfcf" }}>
-                  <div style={{ position: "relative", width: "100%", height: "100%" }}>
-                    {/* 右ページ記事領域（= masthead & strip を除いた幅） */}
+                  {/* 記事5：見出し / 写真 / 本文（写真は端に寄せる） */}
+                  <ArticleCard header={safeText(A5.headline) || "記事5 見出し"}>
                     <div
                       style={{
-                        position: "absolute",
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
-                        width: layouts.rightMeta.contentW,
+                        display: "grid",
+                        gridTemplateColumns: `${PHOTO_BOX.w}px 1fr`,
+                        gridTemplateRows: "auto 1fr",
+                        gap: 12,
+                        padding: 12,
+                        boxSizing: "border-box",
+                        height: "100%",
+                        minHeight: 0,
+                        alignItems: "start",
                       }}
                     >
-                      <div style={{ position: "relative", width: "100%", height: "100%" }}>
-                        <Article layout={layouts.right[0]} article={map.R1} allArticles={a} fallbackHeader="見出し" />
-                        <Article layout={layouts.right[1]} article={map.R2} allArticles={a} fallbackHeader="見出し" />
-                        <Article layout={layouts.right[2]} article={map.R3} allArticles={a} fallbackHeader="見出し" />
-                        <Article layout={layouts.right[3]} article={map.R4} allArticles={a} fallbackHeader="見出し" />
+                      <PhotoBox
+                        img={IMG4}
+                        style={{
+                          width: PHOTO_BOX.w,
+                          height: PHOTO_BOX.h,
+                          justifySelf: "start",
+                          alignSelf: "start",
+                        }}
+                      />
+                      <div style={{ minHeight: 0 }}>
+                        <VBody text={safeText(A5.body) || "（本文省略）"} />
                       </div>
-                    </div>
 
-                    {/* 右ページ：縦“見出し帯”（見本の右側の縦バー） */}
+                      {/* 2段目：本文を下にも伸ばしたいので左は空セル */}
+                      <div />
+                      <div />
+                    </div>
+                  </ArticleCard>
+                </div>
+
+                {/* 下段 左：記事8（見出し/写真/本文） */}
+                <ArticleCard header={safeText(A8.headline) || "記事8 見出し"}>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: `${PHOTO_BOX.w}px 1fr`,
+                      gridTemplateRows: `${PHOTO_BOX.h}px 1fr`,
+                      gap: 12,
+                      padding: 12,
+                      height: "100%",
+                      boxSizing: "border-box",
+                      minHeight: 0,
+                      alignItems: "start",
+                    }}
+                  >
+                    {/* 写真：左上の端に寄せる */}
+                    <PhotoBox
+                      img={IMG3}
+                      style={{
+                        width: PHOTO_BOX.w,
+                        height: PHOTO_BOX.h,
+                        justifySelf: "start",
+                        alignSelf: "start",
+                      }}
+                    />
+                    {/* 右上は空白（本文が下で広がる見た目に近づける） */}
+                    <div />
+
+                    {/* 本文：2列ぶち抜き（写真の下〜右側に広がる） */}
+                    <div style={{ gridColumn: "1 / span 2", minHeight: 0 }}>
+                      <VBody text={safeText(A8.body) || "（本文省略）"} />
+                    </div>
+                  </div>
+                </ArticleCard>
+
+                {/* 下段 右：記事7（見出し/本文） */}
+                <ArticleCard header={safeText(A7.headline) || "記事7 見出し"}>
+                  <div style={{ padding: 14, height: "100%", boxSizing: "border-box" }}>
+                    <VBody text={safeText(A7.body) || "（本文省略）"} />
+                  </div>
+                </ArticleCard>
+
+                {/* 左下のフッター（小さく） */}
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 14,
+                    bottom: 8,
+                    fontSize: 12,
+                    color: "#000",
+                    background: BG,
+                    padding: "2px 6px",
+                    border: "1px solid #000",
+                  }}
+                >
+                  {paperName} / {dateText}
+                </div>
+              </div>
+            </Frame>
+
+            {/* =========================
+                RIGHT PAGE (記事2/1 + 新聞名/日付 + 記事4/3)
+               ========================= */}
+            <Frame style={{ width: pageWidth, height: pageHeight }}>
+              <div
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  display: "grid",
+                  gridTemplateRows: "0.52fr 0.48fr",
+                  gap: 12,
+                  minHeight: 0,
+                }}
+              >
+                {/* 上段：左(記事2) / 中(写真+記事1本文) / 右(新聞名/日付) */}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1.05fr " + `${MAST_COL_W}px`,
+                    gap: 12,
+                    minHeight: 0,
+                  }}
+                >
+                  {/* 記事2：見出し/本文 */}
+                  <ArticleCard header={safeText(A2.headline) || "記事2 見出し"}>
+                    <div style={{ padding: 14, height: "100%", boxSizing: "border-box" }}>
+                      <VBody text={safeText(A2.body) || "（本文省略）"} />
+                    </div>
+                  </ArticleCard>
+
+                  {/* 中：上に写真セル、下に記事1本文 */}
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateRows: "0.36fr 0.64fr",
+                      gap: 12,
+                      minHeight: 0,
+                    }}
+                  >
+                    {/* 写真セル（上端に寄せる） */}
+                    <PhotoBox img={IMG1} style={{ width: "100%", height: "100%" }} />
+
+                    {/* 記事1本文（見出し無し） */}
                     <div
                       style={{
-                        position: "absolute",
-                        right: MAST_W + 0,
-                        top: 0,
-                        width: layouts.rightMeta.stripW,
-                        height: "100%",
-                        background: "#cfcfcf",
-                        borderLeft: `${TUNE_BORDER}px solid #000`,
-                        borderRight: `${TUNE_BORDER}px solid #000`,
+                        background: PAPER_BG,
+                        border: `${BORDER_OUT}px solid #000`,
+                        padding: 14,
                         boxSizing: "border-box",
+                        minHeight: 0,
+                      }}
+                    >
+                      <VBody text={safeText(A1.body) || "（本文省略）"} />
+                    </div>
+                  </div>
+
+                  {/* 新聞名/日付（専用列：記事に被らない） */}
+                  <div
+                    style={{
+                      background: BG,
+                      border: `${BORDER_OUT}px solid #000`,
+                      display: "grid",
+                      gridTemplateRows: `${MAST_NAME_H}px ${MAST_DATE_H}px 1fr`,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        borderBottom: `${BORDER_OUT}px solid #000`,
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
+                        padding: 6,
                       }}
                     >
-                      <VText text="見出し" fontSize={34} bold />
-                    </div>
-
-                    {/* 右上：新聞名/日付（記事に被らない専用領域） */}
-                    <div
-                      style={{
-                        position: "absolute",
-                        right: 0,
-                        top: 0,
-                        width: MAST_W,
-                        height: "100%",
-                        background: "#cfcfcf",
-                        borderLeft: `${TUNE_BORDER}px solid #000`,
-                        boxSizing: "border-box",
-                      }}
-                    >
-                      <div style={{ position: "relative", width: "100%", height: "100%" }}>
-                        {/* 新聞名 */}
-                        <div
-                          style={{
-                            position: "absolute",
-                            left: 0,
-                            top: 0,
-                            width: "100%",
-                            height: MAST_NAME_H,
-                            borderBottom: `${TUNE_BORDER}px solid #000`,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            background: "#cfcfcf",
-                            boxSizing: "border-box",
-                          }}
-                        >
-                          <VText text={paperName} fontSize={36} bold />
-                        </div>
-                        {/* 日付 */}
-                        <div
-                          style={{
-                            position: "absolute",
-                            left: 0,
-                            top: MAST_NAME_H,
-                            width: "100%",
-                            height: MAST_DATE_H,
-                            borderBottom: `${TUNE_BORDER}px solid #000`,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            background: "#cfcfcf",
-                            boxSizing: "border-box",
-                          }}
-                        >
-                          <VText text={dateText} fontSize={18} bold />
-                        </div>
+                      <div
+                        style={{
+                          writingMode: "vertical-rl",
+                          textOrientation: "mixed",
+                          fontSize: 44,
+                          fontWeight: 900,
+                          color: "#000",
+                          lineHeight: 1.05,
+                        }}
+                      >
+                        {paperName}
                       </div>
                     </div>
+
+                    <div
+                      style={{
+                        borderBottom: `${BORDER_OUT}px solid #000`,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        padding: 6,
+                      }}
+                    >
+                      <div
+                        style={{
+                          writingMode: "vertical-rl",
+                          textOrientation: "mixed",
+                          fontSize: 18,
+                          fontWeight: 800,
+                          color: "#000",
+                        }}
+                      >
+                        {dateText}
+                      </div>
+                    </div>
+
+                    {/* 下は空き（見本の余白感） */}
+                    <div />
                   </div>
                 </div>
 
-                {/* 右ページ外枠の内側に“もう一段”枠っぽさを出す */}
+                {/* 下段：左(記事4) / 右(記事3) */}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1.05fr 0.95fr",
+                    gap: 12,
+                    minHeight: 0,
+                  }}
+                >
+                  {/* 記事4：見出し/写真/本文（写真は左上端） */}
+                  <ArticleCard header={safeText(A4.headline) || "記事4 見出し"}>
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: `${PHOTO_BOX.w}px 1fr`,
+                        gridTemplateRows: `${PHOTO_BOX.h}px 1fr`,
+                        gap: 12,
+                        padding: 12,
+                        height: "100%",
+                        boxSizing: "border-box",
+                        minHeight: 0,
+                        alignItems: "start",
+                      }}
+                    >
+                      <PhotoBox
+                        img={IMG2}
+                        style={{
+                          width: PHOTO_BOX.w,
+                          height: PHOTO_BOX.h,
+                          justifySelf: "start",
+                          alignSelf: "start",
+                        }}
+                      />
+                      <div />
+
+                      <div style={{ gridColumn: "1 / span 2", minHeight: 0 }}>
+                        <VBody text={safeText(A4.body) || "（本文省略）"} />
+                      </div>
+                    </div>
+                  </ArticleCard>
+
+                  {/* 記事3：見出し/本文 */}
+                  <ArticleCard header={safeText(A3.headline) || "記事3 見出し"}>
+                    <div style={{ padding: 14, height: "100%", boxSizing: "border-box" }}>
+                      <VBody text={safeText(A3.body) || "（本文省略）"} />
+                    </div>
+                  </ArticleCard>
+                </div>
               </div>
-            </div>
+            </Frame>
           </div>
         </div>
       </div>
