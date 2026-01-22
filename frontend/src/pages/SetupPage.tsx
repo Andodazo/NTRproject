@@ -40,9 +40,9 @@ export default function SetupPage() {
     // (例) if (parsed.a <= 0 || parsed.b <= 0 || parsed.c < 0) ...
 
     const res = await createScenario({
-      initialInvestmentYen: parsed.a,
+      initialInvestment: parsed.a,
       startYear: parsed.b,
-      monthlySavingYen: parsed.c,
+      monthlySaving: parsed.c,
     })
 
     setScenarioId(res.scenarioId)
