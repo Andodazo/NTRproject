@@ -1,175 +1,191 @@
 // src/pages/BuyPage.tsx
 import { useEffect, useMemo, useState } from "react"
-import { getIndustries, getMonthlyNews, buyStock, type Industry, type NewsIssue } from "../lib/api"
-import { Newspaper } from "../components/Newspaper"
+import { NewspaperUI } from "../components/NewspaperUI"
+import { newsGenerate } from "../lib/api"
+import type { NewsGenerateResponse } from "@/lib/api"
 
-// 必要なら storage.ts と合わせて差し替えてOK（今は仮）
-const getScenarioId = () => Number(localStorage.getItem("scenarioId") || "1")
-const getYm = () => localStorage.getItem("ym") || "202601"
-
-const yen = (n: number) =>
-  "¥ " + (Number.isFinite(n) ? Math.floor(n).toLocaleString("ja-JP") : "0")
+const SAMPLE: NewsGenerateResponse = {
+  issue: {
+    paperName: "日本経済新聞 (架空)",
+    edition: "朝刊",
+    publisher: "日本経済新聞社",
+    publishDate: "2023-06-01",
+    weekdayJa: "木曜"
+  },
+  articles: [
+    {
+      id: "a001",
+      category: "economy",
+      labelJa: "経済",
+      importance: 5,
+      headline: "日経平均、33年ぶり高値更新か 3万1000円台回復、国内景気回復期待で投資意欲高まる",
+      body: "（本文省略）"
+    },
+    {
+      id: "a002",
+      category: "economy",
+      labelJa: "経済",
+      importance: 4,
+      headline: "円安止まらず140円台へ 物価上昇懸念も輸出企業には追い風",
+      body: "（本文省略）"
+    },
+    {
+      id: "a003",
+      category: "economy",
+      labelJa: "経済",
+      importance: 4,
+      headline: "日銀、大規模金融緩和維持へ 植田総裁、当面は政策変更に慎重姿勢",
+      body: "（本文省略）"
+    },
+    {
+      id: "a006",
+      category: "world",
+      labelJa: "国際",
+      importance: 3,
+      headline: "米、インフレ抑制に注力 利上げ継続か停止か市場が神経質",
+      body: "（本文省略）"
+    },
+    {
+      id: "a010",
+      category: "culture",
+      labelJa: "文化",
+      importance: 1,
+      headline: "生成AIアート展が盛況 デジタルクリエイティブの可能性拡大",
+      body: "（本文省略）"
+    }
+  ]
+}
 
 export default function BuyPage() {
-  const scenarioId = useMemo(() => getScenarioId(), [])
-  const ym = useMemo(() => getYm(), [])
+  // 画面左のダミー（後でAPIに差替え）
+  const totalAssets = 4000
+  const [industryName, setIndustryName] = useState("小売")
+  const [shares, setShares] = useState(0)
 
-  const [industries, setIndustries] = useState<Industry[]>([])
-  const [industryId, setIndustryId] = useState<number>(2) // 小売デフォルト想定
-  const [shares, setShares] = useState<number>(0)
+  const unitPrice = 0
+  const evalAmount = shares * unitPrice
 
-  // 表示用（本来はAPIから来る）
-  const [totalAsset, setTotalAsset] = useState<number>(4000)
-  const [unitPriceText, setUnitPriceText] = useState<string>("銘柄：小売  ¥ 0  +0.00%  0株")
-  const [evalAmount, setEvalAmount] = useState<number>(0)
+  const [news, setNews] = useState<NewsGenerateResponse>(SAMPLE)
 
-  const [news, setNews] = useState<NewsIssue | null>(null)
-
-  const selectedIndustryName =
-    industries.find((x) => x.industryId === industryId)?.industryName ?? "小売"
-
-  // 初期ロード
   useEffect(() => {
+    // backendが生きてきたらここで取得（失敗したらSAMPLE）
     ;(async () => {
-      const list = await getIndustries()
-      setIndustries(list)
-      if (list.length > 0 && !list.some((x) => x.industryId === industryId)) {
-        setIndustryId(list[0].industryId)
+      try {
+        const data = await newsGenerate({ scenarioId: 1, ym: "2023-06", industryId: "retail" })
+        setNews(data)
+      } catch {
+        setNews(SAMPLE)
       }
     })()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // 保存(=業界決定) でニュースを更新する想定（UIイメージの「保存」）
-  const onSaveIndustry = async () => {
-    const issue = await getMonthlyNews({ scenarioId, ym, industryId })
-    setNews(issue)
-
-    // ここは本来「1株当たりの株価」をAPIから取得して表示
-    setUnitPriceText(`銘柄：${selectedIndustryName}  ¥ 0  +0.00%  0株`)
-    setEvalAmount(0)
-  }
-
-  const onBuy = async () => {
-    if (!Number.isFinite(shares) || shares <= 0) return
-    const res = await buyStock({ scenarioId, industryId, shares, ym })
-    if (res.totalAsset != null) setTotalAsset(res.totalAsset)
-  }
-
-  const onExit = () => {
-    // ここは要件に合わせて遷移（例：/result や /setup）
-    window.location.href = "/"
-  }
+  const cashText = useMemo(() => `¥ ${totalAssets.toLocaleString()}`, [totalAssets])
 
   return (
-    <div className="mx-auto max-w-[1600px] p-6">
-      <div className="grid grid-cols-[460px_1fr] gap-6">
-        {/* 左側 */}
-        <div className="border border-black bg-white">
-          {/* 株価推移（参考） */}
-          <div className="p-4">
-            <div className="text-[16px] font-bold">株価推移（参考）</div>
-            <div className="mt-2 border border-black bg-white p-2">
-              <div className="flex h-[220px] items-center justify-center text-[12px]">
-                （グラフは後で差し替え）
+    <div className="min-h-screen bg-white p-[10px]">
+      <div className="border border-black p-[10px]">
+        <div className="flex gap-[10px] items-start">
+          {/* 左カラム（高さ固定＋縦スクロール） */}
+          <div className="w-[488px] h-[1022px] overflow-auto pr-[6px]">
+            {/* ここに今の左UI全部そのまま */}
+            <div className="w-[488px]">
+              {/* 株価推移 */}
+              <div className="border border-black p-[10px]">
+                <div className="text-[18px] font-bold">株価推移（参考）</div>
+
+                <div className="mt-[10px] h-[300px] border border-black bg-white flex items-center justify-center text-[12px] text-black">
+                  （グラフは後で差し替え）
+                </div>
+
+                <div className="mt-[8px] text-[12px] text-black">
+                  ※ backendに株価履歴APIが揃ったら、ここを実データに差し替えます。
+                </div>
+              </div>
+
+              {/* 総資産 */}
+              <div className="mt-[10px]">
+                <div className="text-[18px]">現在の総資産額</div>
+                <div className="mt-[6px] h-[40px] w-[340px] border border-black bg-[#cccccc] px-[10px] flex items-center text-[24px] font-bold">
+                  {cashText}
+                </div>
+              </div>
+
+              {/* 1株当たり */}
+              <div className="mt-[10px]">
+                <div className="text-[18px]">1株当たりの株価</div>
+                <div className="mt-[6px] h-[32px] w-[340px] border border-black bg-[#cccccc] px-[10px] flex items-center text-[14px]">
+                  銘柄：{industryName}　¥ {unitPrice}　+0.00%　0株
+                </div>
+              </div>
+
+              <div className="mt-[10px] border-t border-black" />
+
+              {/* 購入内容 */}
+              <div className="mt-[10px]">
+                <div className="text-[18px] font-bold">購入内容</div>
+
+                {/* 業界名 + 保存 */}
+                <div className="mt-[10px] flex items-center gap-[10px]">
+                  <div className="w-[90px] text-[16px]">業界名</div>
+
+                  <select
+                    className="h-[34px] w-[240px] border border-black bg-[#cccccc] px-[10px] text-[16px]"
+                    value={industryName}
+                    onChange={(e) => setIndustryName(e.target.value)}
+                  >
+                    <option>小売</option>
+                    <option>IT・通信</option>
+                    <option>金融</option>
+                    <option>エネルギー</option>
+                  </select>
+
+                  <button className="h-[46px] w-[46px] border-2 border-black bg-[#2f75ff] text-white text-[16px] font-bold">
+                    保存
+                  </button>
+                </div>
+
+                {/* 株数 */}
+                <div className="mt-[10px] flex items-center gap-[10px]">
+                  <div className="w-[90px] text-[16px]">株数</div>
+                  <input
+                    type="number"
+                    className="h-[50px] w-[200px] border border-black bg-[#cccccc] px-[10px] text-[18px]"
+                    value={shares}
+                    onChange={(e) => setShares(Number(e.target.value))}
+                  />
+                </div>
+
+                {/* 株×評価額 */}
+                <div className="mt-[10px] flex items-start gap-[10px]">
+                  <div className="w-[90px] text-[16px] leading-tight">
+                    株 × 評価
+                    <br />
+                    額
+                  </div>
+                  <div className="h-[32px] w-[200px] border border-black bg-[#cccccc] px-[10px] flex items-center text-[16px]">
+                    ¥ {evalAmount.toLocaleString()}
+                  </div>
+                </div>
+
+                {/* ボタン */}
+                <div className="mt-[14px] flex gap-[20px]">
+                  <button className="h-[40px] w-[240px] border border-black bg-[#ff0000] text-white text-[18px] font-bold">
+                    終了
+                  </button>
+                  <button className="h-[40px] w-[240px] border border-black bg-[#00ff00] text-black text-[18px] font-bold">
+                    購入
+                  </button>
+                </div>
               </div>
             </div>
-            <div className="mt-2 text-[13px]">
-              ※ backendに株価履歴APIが揃ったら、ここを実データに差し替えます。
-            </div>
           </div>
 
-          {/* 現在の総資産額 */}
-          <div className="px-4">
-            <div className="text-[16px] font-bold">現在の総資産額</div>
-            <div className="mt-2 w-[340px] border border-black bg-[#d9d9d9] px-3 py-2 text-[20px] font-bold">
-              {yen(totalAsset)}
+          {/* 右カラム（新聞：縦横スクロール） */}
+          <div className="h-[1022px] overflow-auto border border-black bg-[#cccccc]">
+            <div className="flex-1 min-w-0">
+              <NewspaperUI issue={news.issue} articles={news.articles} />
             </div>
           </div>
-
-          {/* 1株当たりの株価 */}
-          <div className="mt-4 px-4">
-            <div className="text-[16px] font-bold">1株当たりの株価</div>
-            <div className="mt-2 w-[360px] border border-black bg-[#d9d9d9] px-3 py-2 text-[14px]">
-              {unitPriceText}
-            </div>
-          </div>
-
-          {/* 区切り線 */}
-          <div className="mt-4 border-t border-black" />
-
-          {/* 購入内容 */}
-          <div className="px-4 py-4">
-            <div className="text-[16px] font-bold">購入内容</div>
-
-            {/* 業界名 + 保存 */}
-            <div className="mt-4 flex items-center gap-3">
-              <div className="w-[70px] text-[14px] font-bold">業界名</div>
-              <select
-                className="h-[34px] w-[230px] border border-black bg-[#d9d9d9] px-2 text-[14px]"
-                value={industryId}
-                onChange={(e) => setIndustryId(Number(e.target.value))}
-              >
-                {industries.map((x) => (
-                  <option key={x.industryId} value={x.industryId}>
-                    {x.industryName}
-                  </option>
-                ))}
-              </select>
-
-              <button
-                className="h-[44px] w-[56px] border border-black bg-[#00b0f0] text-[14px] font-bold text-white"
-                onClick={onSaveIndustry}
-              >
-                保存
-              </button>
-            </div>
-
-            {/* 株数 */}
-            <div className="mt-4 flex items-center gap-3">
-              <div className="w-[70px] text-[14px] font-bold">株数</div>
-              <input
-                className="h-[50px] w-[200px] border border-black bg-[#d9d9d9] px-3 text-[16px]"
-                type="number"
-                value={shares}
-                min={0}
-                onChange={(e) => setShares(Number(e.target.value))}
-              />
-            </div>
-
-            {/* 株×評価額 */}
-            <div className="mt-4 flex items-center gap-3">
-              <div className="w-[70px] text-[14px] font-bold leading-tight">
-                株 × 評価
-                <br />
-                額
-              </div>
-              <div className="h-[28px] w-[200px] border border-black bg-[#d9d9d9] px-3 py-1 text-[14px]">
-                {yen(evalAmount)}
-              </div>
-            </div>
-
-            {/* ボタン */}
-            <div className="mt-6 flex gap-6">
-              <button
-                className="h-[38px] w-[200px] border border-black bg-[#ff0000] text-[16px] font-bold text-white"
-                onClick={onExit}
-              >
-                終了
-              </button>
-              <button
-                className="h-[38px] w-[200px] border border-black bg-[#00ff00] text-[16px] font-bold text-black"
-                onClick={onBuy}
-              >
-                購入
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* 右側：新聞 */}
-        <div className="min-h-[720px]">
-          <Newspaper issue={news} />
         </div>
       </div>
     </div>

@@ -1,19 +1,44 @@
 // src/lib/api.ts
-export type NewsArticle = {
-  id: string
-  title: string
-  body: string
-  category?: string
-  publishedAt?: string
+
+// --------------------
+// Types
+// --------------------
+export type NewsIssue = {
+  paperName: string
+  edition: string
+  publisher: string
+  publishDate: string // YYYY-MM-DD
+  weekdayJa: string
 }
 
-export type NewsIssue = {
-  issue: {
-    paperName: string
-    editionDate: string
-    category: string
+export type NewsArticle = {
+  id: string
+  category?: string
+  labelJa?: string
+  importance?: number
+  headline: string
+  body: string
+  image?: {
+    slot: number
+    contentType: string
+    base64: string
+    alt?: string
   }
+}
+
+export type NewsGenerateRequest = {
+  scenarioId: number
+  ym: string // "YYYY-MM" など
+  industryId: string | number
+}
+
+export type NewsGenerateResponse = {
+  issue: NewsIssue
   articles: NewsArticle[]
+  comment?: {
+    text: string
+    relatedArticleIds?: string[]
+  }
 }
 
 export type ScenarioCreateRequest = {
@@ -30,7 +55,6 @@ export type ResultSummary = {
   totalAsset: number
   cash: number
   holdingsValue: number
-  // 必要なら拡張
 }
 
 export type Industry = {
@@ -42,7 +66,7 @@ export type BuyRequest = {
   scenarioId: number
   industryId: number
   shares: number
-  ym: string // "YYYYMM" など（あなたの仕様に合わせて）
+  ym: string
 }
 
 export type BuyResponse = {
@@ -51,38 +75,55 @@ export type BuyResponse = {
   cash?: number
 }
 
+// --------------------
+// Fetch helper
+// --------------------
+// デフォルトは ""（= /api/... を同一オリジンで叩く）
+// 直叩きしたい人は VITE_API_BASE_URL=http://localhost:3000 を設定すればOK
 const API_BASE =
-  (import.meta as any).env?.VITE_API_BASE_URL?.toString()?.replace(/\/$/, "") ??
-  "http://localhost:3000"
+  (import.meta as any).env?.VITE_API_BASE_URL?.toString()?.replace(/\/$/, "") ?? ""
+
+function buildUrl(path: string) {
+  const p = path.startsWith("/") ? path : `/${path}`
+  return API_BASE ? `${API_BASE}${p}` : p
+}
 
 async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const url = `${API_BASE}${path.startsWith("/") ? "" : "/"}${path}`
+  const url = buildUrl(path)
   const res = await fetch(url, {
     headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
-    ...init
+    ...init,
   })
+
   if (!res.ok) {
     const text = await res.text().catch(() => "")
-    throw new Error(`API ${res.status}: ${text}`)
+    throw new Error(text || `API ${res.status}`)
   }
   return (await res.json()) as T
 }
 
 // --------------------
-// exports（ページが要求してる名前を必ず用意）
+// Exports (pages expect these names)
 // --------------------
-
-// SetupPage が import している想定
 export async function createScenario(req: ScenarioCreateRequest): Promise<ScenarioCreateResponse> {
   try {
-    // ※ エンドポイントはあなたの Advance に合わせて必要なら変更
     return await fetchJson<ScenarioCreateResponse>("/api/scenario/create", {
       method: "POST",
-      body: JSON.stringify(req)
+      body: JSON.stringify(req),
     })
   } catch {
-    // モック
+    // backend未実装でもUIが止まらないようにモック
     return { scenarioId: 1 }
+  }
+}
+
+export async function getResultSummary(scenarioId: number): Promise<ResultSummary> {
+  try {
+    return await fetchJson<ResultSummary>(`/api/result/summary?scenarioId=${scenarioId}`, {
+      method: "GET",
+    })
+  } catch {
+    return { totalAsset: 4000, cash: 4000, holdingsValue: 0 }
   }
 }
 
@@ -93,64 +134,54 @@ export async function getIndustries(): Promise<Industry[]> {
     return [
       { industryId: 2, industryName: "小売" },
       { industryId: 3, industryName: "IT・通信" },
-      { industryId: 4, industryName: "自動車" }
+      { industryId: 4, industryName: "自動車" },
     ]
   }
 }
 
-// BuyPage が import している想定
 export async function buyStock(req: BuyRequest): Promise<BuyResponse> {
   try {
     return await fetchJson<BuyResponse>("/api/order/buy", {
       method: "POST",
-      body: JSON.stringify(req)
+      body: JSON.stringify(req),
     })
   } catch {
     return { ok: true, totalAsset: 4000, cash: 4000 }
   }
 }
 
-// ResultPage が import している想定
-export async function getResultSummary(scenarioId: number): Promise<ResultSummary> {
+// ★ BuyPage が import してる名前
+export async function newsGenerate(params: NewsGenerateRequest): Promise<NewsGenerateResponse> {
   try {
-    return await fetchJson<ResultSummary>(`/api/result/summary?scenarioId=${scenarioId}`, { method: "GET" })
-  } catch {
-    return { totalAsset: 4000, cash: 4000, holdingsValue: 0 }
-  }
-}
-
-// 月次ニュース（新聞）
-// ※ 仕様の「news_generate」相当。返却は NewsIssue 形式に寄せる。
-export async function getMonthlyNews(params: {
-  scenarioId: number
-  ym: string
-  industryId: number
-}): Promise<NewsIssue> {
-  try {
-    return await fetchJson<NewsIssue>("/api/news/generate", {
+    return await fetchJson<NewsGenerateResponse>("/api/news/generate", {
       method: "POST",
-      body: JSON.stringify(params)
+      body: JSON.stringify(params),
     })
   } catch {
     // 8記事モック（UI確認用）
-    const baseTitle = params.industryId === 2 ? "小売" : "業界"
+    const base = typeof params.industryId === "string" ? params.industryId : "業界"
+    const mk = (i: number): NewsArticle => ({
+      id: `m-${i}`,
+      category: "sample",
+      labelJa: "サンプル",
+      importance: 1,
+      headline: i === 1 ? "国内株は堅調、企業業績と海外資金流入が下支え" : `サンプル見出し ${i}`,
+      body:
+        i === 1
+          ? "市場では企業業績の改善や海外投資家の買いが継続しているとの見方が広がっています。一方、金利動向や為替の変動が短期的なリスク要因として意識されています。"
+          : `${base}関連の本文サンプルです。後でバックエンドから差し替えます。`,
+    })
+
     return {
       issue: {
-        paperName: "NTR TIMES",
-        editionDate: params.ym,
-        category: baseTitle
+        paperName: "日本経済新聞 (架空)",
+        edition: "朝刊",
+        publisher: "日本経済新聞社",
+        publishDate: "2023-06-01",
+        weekdayJa: "木曜",
       },
-      articles: Array.from({ length: 8 }).map((_, i) => ({
-        id: `m-${i + 1}`,
-        title:
-          i === 0
-            ? "国内株は堅調、企業業績と海外資金流入が下支え"
-            : `${baseTitle}関連の話題 ${i + 1}`,
-        body:
-          i === 0
-            ? "市場では企業業績の改善や海外投資家の買いが継続しているとの見方が広がっています。一方、金利動向や為替の変動が短期的なリスク要因として意識されています。"
-            : "短い本文サンプルです。後でバックエンド（Gemini/ニュース取得）から本文を受け取って表示する想定です。"
-      }))
+      articles: Array.from({ length: 8 }, (_, idx) => mk(idx + 1)),
+      comment: { text: "（ニュース内容に紐づけた相場解説文が入る）" },
     }
   }
 }
