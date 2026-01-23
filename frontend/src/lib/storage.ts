@@ -1,13 +1,21 @@
 // src/lib/storage.ts
-const KEY_SCENARIO_ID = "scenarioId";
+const KEY_SCENARIO_ID = "ntr:scenarioId"
+const KEY_CURRENT_YM = "ntr:currentYm"
 
 export function setScenarioId(id: number) {
-  localStorage.setItem(KEY_SCENARIO_ID, String(id));
+  localStorage.setItem(KEY_SCENARIO_ID, String(id))
 }
 
-export function getScenarioId(): number | null {
-  const v = localStorage.getItem(KEY_SCENARIO_ID);
-  if (!v) return null;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+export function getScenarioId(): number {
+  const v = localStorage.getItem(KEY_SCENARIO_ID)
+  return v ? Number(v) : 0
+}
+
+export function setCurrentYm(ym: number) {
+  localStorage.setItem(KEY_CURRENT_YM, String(ym))
+}
+
+export function getCurrentYm(): number {
+  const v = localStorage.getItem(KEY_CURRENT_YM)
+  return v ? Number(v) : 0
 }
