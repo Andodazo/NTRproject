@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
-import { navigate } from '../lib/router'
-import { getResultSummary } from '../lib/api'
-import { getScenarioId } from '../lib/storage'
+import { useEffect, useMemo, useState } from "react"
+import { useNavigate } from "react-router-dom"
+import { getResultSummary } from "../lib/api"
+import { getScenarioId } from "../lib/storage"
 
 function yen(n: number) {
   const v = Math.round(n)
-  return `¥${v.toLocaleString('ja-JP')}`
+  return `¥${v.toLocaleString("ja-JP")}`
 }
 
 function SimpleChart({ points }: { points: number[] }) {
@@ -19,9 +19,9 @@ function SimpleChart({ points }: { points: number[] }) {
     .map((p, i) => {
       const x = i * step
       const y = h - (p / max) * h
-      return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`
+      return `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`
     })
-    .join(' ')
+    .join(" ")
 
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-full">
@@ -29,7 +29,17 @@ function SimpleChart({ points }: { points: number[] }) {
       {/* grid */}
       {Array.from({ length: 6 }).map((_, i) => {
         const y = (h / 5) * i
-        return <line key={i} x1={0} y1={y} x2={w} y2={y} stroke="#e5e7eb" strokeWidth={1} />
+        return (
+          <line
+            key={i}
+            x1={0}
+            y1={y}
+            x2={w}
+            y2={y}
+            stroke="#e5e7eb"
+            strokeWidth={1}
+          />
+        )
       })}
       <path d={d} fill="none" stroke="#1f4e79" strokeWidth={3} />
     </svg>
@@ -37,12 +47,13 @@ function SimpleChart({ points }: { points: number[] }) {
 }
 
 export default function ResultPage() {
+  const nav = useNavigate()
   const scenarioId = getScenarioId()
 
   const [loading, setLoading] = useState(true)
-  const [monthLabel, setMonthLabel] = useState('○月')
+  const [monthLabel, setMonthLabel] = useState("○月")
   const [chartPoints, setChartPoints] = useState<number[]>([1, 2, 2.5, 3.2, 4.5])
-  const [comment, setComment] = useState('簡単なコメント\n(反省補足/誉め言葉)')
+  const [comment, setComment] = useState("簡単なコメント\n(反省補足/誉め言葉)")
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -56,10 +67,10 @@ export default function ResultPage() {
         if (!alive) return
         if (res?.monthLabel) setMonthLabel(res.monthLabel)
         if (Array.isArray(res?.points) && res.points.length >= 2) setChartPoints(res.points)
-        if (typeof res?.comment === 'string' && res.comment.trim()) setComment(res.comment)
+        if (typeof res?.comment === "string" && res.comment.trim()) setComment(res.comment)
       } catch (e: any) {
         if (!alive) return
-        setError(e?.message ?? '結果取得に失敗しました')
+        setError(e?.message ?? "結果取得に失敗しました")
       } finally {
         if (alive) setLoading(false)
       }
@@ -88,8 +99,12 @@ export default function ResultPage() {
               <div className="h-[240px]">
                 <SimpleChart points={chartPoints} />
               </div>
-              <div className="mt-[10px] text-[12px] text-gray-600">※ グラフはサンプル表示です（要：実データ連携）</div>
-              <div className="mt-[4px] text-[12px] text-gray-600">現在の所持資産（参考）：{yen(total)}</div>
+              <div className="mt-[10px] text-[12px] text-gray-600">
+                ※ グラフはサンプル表示です（要：実データ連携）
+              </div>
+              <div className="mt-[4px] text-[12px] text-gray-600">
+                現在の所持資産（参考）：{yen(total)}
+              </div>
             </div>
 
             <div className="mt-[18px] flex items-center justify-center gap-[18px]">
@@ -101,26 +116,30 @@ export default function ResultPage() {
               </div>
             </div>
 
-            {error && <div className="mt-[10px] text-center text-[12px] text-red-600">{error}</div>}
+            {error && (
+              <div className="mt-[10px] text-center text-[12px] text-red-600">{error}</div>
+            )}
 
             <div className="mt-[18px] flex items-center justify-center gap-[120px]">
               <button
                 type="button"
-                onClick={() => navigate('/setup')}
+                onClick={() => nav("/setup")}
                 className="w-[120px] h-[42px] border-2 border-black bg-[#ff0000] text-white font-semibold"
               >
                 終了
               </button>
               <button
                 type="button"
-                onClick={() => navigate('/buy')}
+                onClick={() => nav("/buy")}
                 className="w-[120px] h-[42px] border-2 border-black bg-[#00b050] text-white font-semibold"
               >
                 次へ
               </button>
             </div>
 
-            {loading && <div className="mt-[8px] text-center text-[12px] text-gray-600">読み込み中...</div>}
+            {loading && (
+              <div className="mt-[8px] text-center text-[12px] text-gray-600">読み込み中...</div>
+            )}
           </div>
         </div>
       </div>
