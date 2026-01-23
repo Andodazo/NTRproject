@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+/* 画面定義書に合わせて、基本フォントを14pxに固定 */
+html, body {
+  font-size: 14px;
+}
