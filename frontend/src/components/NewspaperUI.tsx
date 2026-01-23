@@ -375,7 +375,8 @@ export function NewspaperUI({
         style={{
           width: viewportWidth,
           height: viewportHeight ?? pageHeight + OUTER_PAD * 2,
-          overflow: "auto",
+          overflowX: "auto",
+          overflowY: "hidden",
           background: "#fff",
           border: "1px solid #000",
         }}
@@ -423,14 +424,14 @@ export function NewspaperUI({
                   </BodyBox>
                 </ArticleCard>
 
-                {/* 記事5（写真＋本文） */}
+                {/* 記事5（写真＋本文：写真の下にも本文を表示） */}
                 <ArticleCard header={safeText(A5.headline) || "記事5 見出し"}>
                   <div
                     style={{
                       display: "grid",
                       gridTemplateColumns: `${PHOTO_BOX.w}px minmax(0, 1fr)`,
-                      gridTemplateRows: "minmax(0, 1fr)",
-                      gap: 10,
+                      gridTemplateRows: `${PHOTO_BOX.h}px minmax(0, 1fr)`, // ★上=写真高さ / 下=本文
+                      gap: 12,
                       padding: 12,
                       boxSizing: "border-box",
                       height: "100%",
@@ -440,6 +441,7 @@ export function NewspaperUI({
                       alignItems: "start",
                     }}
                   >
+                    {/* 写真：左上 */}
                     <PhotoBox
                       img={IMG4}
                       style={{
@@ -449,11 +451,17 @@ export function NewspaperUI({
                         alignSelf: "start",
                       }}
                     />
-                    <BodyBox>
+
+                    {/* 右上は空白（新聞っぽい余白） */}
+                    <div style={{ minWidth: 0, minHeight: 0 }} />
+
+                    {/* 本文：2列ぶち抜き（写真の下に回り込む） */}
+                    <BodyBox style={{ gridColumn: "1 / span 2" }}>
                       <VBody text={safeText(A5.body) || "（本文省略）"} />
                     </BodyBox>
                   </div>
                 </ArticleCard>
+
 
                 {/* 記事8 */}
                 <ArticleCard header={safeText(A8.headline) || "記事8 見出し"}>
@@ -653,7 +661,6 @@ export function NewspaperUI({
                     >
                       <div
                         style={{
-                          writingMode: "vertical-rl",
                           textOrientation: "mixed",
                           fontSize: 18,
                           fontWeight: 800,
