@@ -86,7 +86,7 @@ export default function BuyPage() {
       <div className="border border-black p-[10px]">
         <div className="flex gap-[10px] items-start">
           {/* 左カラム（高さ固定＋縦スクロール） */}
-          <div className="w-[425px] h-[1042px] pr-[6px]">
+          <div className="w-[425px] h-[815px] pr-[6px]">
             {/* ここに今の左UI全部そのまま */}
             <div className="w-[425px]">
               {/* 株価推移 */}
@@ -182,7 +182,7 @@ export default function BuyPage() {
           </div>
 
           {/* 右カラム（新聞：縦横スクロール） */}
-          <div className="h-[1042px] w-[1248px] overflow-auto border border-black bg-[#cccccc]">
+          <div className="h-[815px] w-[1248px] overflow-auto border border-black bg-[#cccccc]">
             <div className="flex-1 min-w-0">
               <NewspaperUI issue={news.issue} articles={news.articles} />
             </div>
