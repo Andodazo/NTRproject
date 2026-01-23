@@ -90,6 +90,9 @@ export default function BuyPage() {
 
   const [industryId, setIndustryId] = useState<number>(2) // デフォルト小売
   const [sharesText, setSharesText] = useState<string>("0")
+  type SavedOrder = { industryId: number; shares: number }
+
+  const [saved, setSaved] = useState<SavedOrder[]>([])
 
   useEffect(() => {
     let alive = true
@@ -130,22 +133,61 @@ export default function BuyPage() {
 
   const unitPrice = selected?.currentPrice ?? 0
   const evalAmount = shares * unitPrice
+  const onSave = () => {
+    if (!data) return
+    const id = selected?.industryId ?? industryId
+    const qty = shares
+
+    // 0株は保存しない（必要なら許可に変更OK）
+    if (qty <= 0) {
+      setError("株数を入力してください")
+      return
+    }
+
+    setError(null)
+
+    // ✅ 同じ業界があれば「上書き」する版（分かりやすい）
+    setSaved((prev) => {
+      const idx = prev.findIndex((x) => x.industryId === id)
+      if (idx >= 0) {
+        const next = [...prev]
+        next[idx] = { industryId: id, shares: qty }
+        return next
+      }
+      return [...prev, { industryId: id, shares: qty }]
+    })
+  } 
 
   const onPurchase = async () => {
     if (!data) return
+
+    if (saved.length === 0) {
+      setError("保存された購入内容がありません")
+      return
+    }
+
     try {
       setError(null)
+
+      // ✅ saved を全部まとめて送る
       await buyCommit({
         scenarioId: data.scenarioId,
         ym: data.ym,
-        industryId: selected?.industryId ?? industryId,
-        shares,
+        // backend 側が orders を受け取る想定
+        orders: saved,
       })
+
+      // 購入できたらクリア
+      setSaved([])
+      setSharesText("0")
+
       nav("/result")
-    } catch (e: any) {
-      setError(e?.message ?? "購入に失敗しました")
+    } catch {
+      // 画面に詳細を出さない
+      setError("購入に失敗しました")
     }
   }
+
 
   return (
     <div className="min-h-screen bg-white p-[10px]">
@@ -211,7 +253,7 @@ export default function BuyPage() {
                   <button
                     type="button"
                     className="h-[46px] w-[46px] border-2 border-black bg-[#2f75ff] text-white text-[16px] font-bold"
-                    onClick={() => {}}
+                    onClick={onSave}
                   >
                     保存
                   </button>

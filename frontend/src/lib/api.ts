@@ -26,16 +26,16 @@ export async function buyInit(req: { scenarioId: number; ym?: string }): Promise
 export async function buyCommit(req: {
   scenarioId: number
   ym?: string
-  industryId: number
-  shares: number
-}): Promise<BuyInitResponse> {
+  orders: Array<{ industryId: number; shares: number }>
+}): Promise<any> {
   return await advancePost({
     action: "buy.commit",
     scenarioId: req.scenarioId,
     ym: req.ym,
-    payload: { industryId: req.industryId, shares: req.shares },
+    payload: { orders: req.orders },
   })
 }
+
 
 // 互換：既存BuyPageが newsGenerate を呼んでる場合用（後で消してOK）
 export async function newsGenerate(req: { scenarioId: number; ym?: string; industryId?: string }) : Promise<NewsGenerateResponse> {
