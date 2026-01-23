@@ -132,9 +132,11 @@ export async function getIndustries(): Promise<Industry[]> {
     return await fetchJson<Industry[]>("/api/industry/list", { method: "GET" })
   } catch {
     return [
-      { industryId: 2, industryName: "小売" },
-      { industryId: 3, industryName: "IT・通信" },
-      { industryId: 4, industryName: "自動車" },
+      { industryId: 2, industryName: "情報・通信業" },
+      { industryId: 3, industryName: "食料品" },
+      { industryId: 4, industryName: "不動産業" },
+      { industryId: 5, industryName: "小売業" },
+      { industryId: 6, industryName: "石油・石炭製品" }
     ]
   }
 }
@@ -169,7 +171,7 @@ export async function newsGenerate(params: NewsGenerateRequest): Promise<NewsGen
       body:
         i === 1
           ? "市場では企業業績の改善や海外投資家の買いが継続しているとの見方が広がっています。一方、金利動向や為替の変動が短期的なリスク要因として意識されています。"
-          : `${base}関連の本文サンプルです。後でバックエンドから差し替えます。`,
+          : `テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本テキスト見本`,
     })
 
     return {

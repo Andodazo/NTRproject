@@ -86,9 +86,9 @@ export default function BuyPage() {
       <div className="border border-black p-[10px]">
         <div className="flex gap-[10px] items-start">
           {/* 左カラム（高さ固定＋縦スクロール） */}
-          <div className="w-[488px] h-[1022px] overflow-auto pr-[6px]">
+          <div className="w-[425px] h-[1042px] pr-[6px]">
             {/* ここに今の左UI全部そのまま */}
-            <div className="w-[488px]">
+            <div className="w-[425px]">
               {/* 株価推移 */}
               <div className="border border-black p-[10px]">
                 <div className="text-[18px] font-bold">株価推移（参考）</div>
@@ -133,10 +133,11 @@ export default function BuyPage() {
                     value={industryName}
                     onChange={(e) => setIndustryName(e.target.value)}
                   >
-                    <option>小売</option>
                     <option>IT・通信</option>
-                    <option>金融</option>
-                    <option>エネルギー</option>
+                    <option>食料品</option>
+                    <option>不動産業</option>
+                    <option>小売業</option>
+                    <option>石油・石炭製品</option>
                   </select>
 
                   <button className="h-[46px] w-[46px] border-2 border-black bg-[#2f75ff] text-white text-[16px] font-bold">
@@ -169,10 +170,10 @@ export default function BuyPage() {
 
                 {/* ボタン */}
                 <div className="mt-[14px] flex gap-[20px]">
-                  <button className="h-[40px] w-[240px] border border-black bg-[#ff0000] text-white text-[18px] font-bold">
+                  <button className="h-[40px] w-[200px] border border-black bg-[#ff0000] text-white text-[18px] font-bold">
                     終了
                   </button>
-                  <button className="h-[40px] w-[240px] border border-black bg-[#00ff00] text-black text-[18px] font-bold">
+                  <button className="h-[40px] w-[200px] border border-black bg-[#00ff00] text-black text-[18px] font-bold">
                     購入
                   </button>
                 </div>
@@ -181,7 +182,7 @@ export default function BuyPage() {
           </div>
 
           {/* 右カラム（新聞：縦横スクロール） */}
-          <div className="h-[1022px] overflow-auto border border-black bg-[#cccccc]">
+          <div className="h-[1042px] w-[1248px] overflow-auto border border-black bg-[#cccccc]">
             <div className="flex-1 min-w-0">
               <NewspaperUI issue={news.issue} articles={news.articles} />
             </div>

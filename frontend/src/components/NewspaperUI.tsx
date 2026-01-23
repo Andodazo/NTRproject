@@ -653,7 +653,6 @@ export function NewspaperUI({
                     >
                       <div
                         style={{
-                          writingMode: "vertical-rl",
                           textOrientation: "mixed",
                           fontSize: 18,
                           fontWeight: 800,
