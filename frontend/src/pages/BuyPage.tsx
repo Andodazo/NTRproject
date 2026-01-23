@@ -2,107 +2,170 @@
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { NewspaperUI } from "../components/NewspaperUI"
-import { newsGenerate } from "../lib/api"
-import type { NewsGenerateResponse } from "@/lib/api"
+import { buyCommit, buyInit } from "../lib/api"
+import { getScenarioId } from "../lib/storage"
 
-const SAMPLE: NewsGenerateResponse = {
-  issue: {
-    paperName: "日本経済新聞 (架空)",
-    edition: "朝刊",
-    publisher: "日本経済新聞社",
-    publishDate: "2023-06-01",
-    weekdayJa: "木曜",
-  },
-  articles: [
-    {
-      id: "a001",
-      category: "economy",
-      labelJa: "経済",
-      importance: 5,
-      headline:
-        "日経平均、33年ぶり高値更新か 3万1000円台回復、国内景気回復期待で投資意欲高まる",
-      body: "（本文省略）",
-    },
-    {
-      id: "a002",
-      category: "economy",
-      labelJa: "経済",
-      importance: 4,
-      headline: "円安止まらず140円台へ 物価上昇懸念も輸出企業には追い風",
-      body: "（本文省略）",
-    },
-    {
-      id: "a003",
-      category: "economy",
-      labelJa: "経済",
-      importance: 4,
-      headline: "日銀、大規模金融緩和維持へ 植田総裁、当面は政策変更に慎重姿勢",
-      body: "（本文省略）",
-    },
-    {
-      id: "a006",
-      category: "world",
-      labelJa: "国際",
-      importance: 3,
-      headline: "米、インフレ抑制に注力 利上げ継続か停止か市場が神経質",
-      body: "（本文省略）",
-    },
-    {
-      id: "a010",
-      category: "culture",
-      labelJa: "文化",
-      importance: 1,
-      headline: "生成AIアート展が盛況 デジタルクリエイティブの可能性拡大",
-      body: "（本文省略）",
-    },
-  ],
+// ---- Advance.post から返ってくる想定の最小型（モックではなく“契約”）----
+type NewsIssue = {
+  paperName: string
+  edition: string
+  publisher: string
+  publishDate: string
+  weekdayJa: string
+}
+
+type NewsImage = {
+  slot?: 1 | 2 | 3 | 4
+  contentType?: string
+  base64?: string
+}
+
+type NewsArticle = {
+  id: string
+  category?: string
+  labelJa?: string
+  importance: number
+  headline: string
+  body: string
+  image?: NewsImage
+}
+
+type BuyInitIndustry = {
+  industryId: number
+  industryName: string
+  currentPrice: number
+  changeRate: number
+  holdings: number
+  series: number[] // 折れ線グラフ用（その業界の株価推移）
+}
+
+type BuyInitResponse = {
+  scenarioId: number
+  ym: string
+  totalAssets: number
+  industries: BuyInitIndustry[]
+  news: {
+    issue: NewsIssue
+    articles: NewsArticle[]
+  }
+}
+
+function onlyDigits(s: string) {
+  return (s ?? "").replace(/[^\d]/g, "")
+}
+
+function SimpleChart({ points }: { points: number[] }) {
+  const w = 520
+  const h = 220
+  const max = Math.max(1, ...points)
+  const step = points.length <= 1 ? w : w / (points.length - 1)
+
+  const d = points
+    .map((p, i) => {
+      const x = i * step
+      const y = h - (p / max) * h
+      return `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`
+    })
+    .join(" ")
+
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-full">
+      <rect x="0" y="0" width={w} height={h} fill="white" />
+      {Array.from({ length: 6 }).map((_, i) => {
+        const y = (h / 5) * i
+        return <line key={i} x1={0} y1={y} x2={w} y2={y} stroke="#e5e7eb" strokeWidth={1} />
+      })}
+      <path d={d} fill="none" stroke="#1f4e79" strokeWidth={3} />
+    </svg>
+  )
 }
 
 export default function BuyPage() {
   const nav = useNavigate()
+  const scenarioId = getScenarioId()
 
-  // 画面左のダミー（後でAPIに差替え）
-  const totalAssets = 4000
-  const [industryName, setIndustryName] = useState("小売")
-  const [shares, setShares] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [data, setData] = useState<BuyInitResponse | null>(null)
 
-  const unitPrice = 0
-  const evalAmount = shares * unitPrice
-
-  const [news, setNews] = useState<NewsGenerateResponse>(SAMPLE)
+  const [industryId, setIndustryId] = useState<number>(2) // デフォルト小売
+  const [sharesText, setSharesText] = useState<string>("0")
 
   useEffect(() => {
-    // backendが生きてきたらここで取得（失敗したらSAMPLE）
+    let alive = true
     ;(async () => {
       try {
-        const data = await newsGenerate({ scenarioId: 1, ym: "2023-06", industryId: "retail" })
-        setNews(data)
-      } catch {
-        setNews(SAMPLE)
+        setLoading(true)
+        setError(null)
+        const res = (await buyInit({ scenarioId })) as BuyInitResponse
+        if (!alive) return
+        setData(res)
+
+        const first = res.industries?.[0]
+        if (first) setIndustryId(first.industryId)
+      } catch (e: any) {
+        if (!alive) return
+        setError(e?.message ?? "Buy 初期取得に失敗しました")
+      } finally {
+        if (alive) setLoading(false)
       }
     })()
-  }, [])
+    return () => {
+      alive = false
+    }
+  }, [scenarioId])
 
+  const selected = useMemo(() => {
+    const list = data?.industries ?? []
+    return list.find((x) => x.industryId === industryId) ?? list[0] ?? null
+  }, [data, industryId])
+
+  const totalAssets = data?.totalAssets ?? 0
   const cashText = useMemo(() => `¥ ${totalAssets.toLocaleString()}`, [totalAssets])
+
+  const shares = useMemo(() => {
+    const n = Number(onlyDigits(sharesText))
+    return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0
+  }, [sharesText])
+
+  const unitPrice = selected?.currentPrice ?? 0
+  const evalAmount = shares * unitPrice
+
+  const onPurchase = async () => {
+    if (!data) return
+    try {
+      setError(null)
+      await buyCommit({
+        scenarioId: data.scenarioId,
+        ym: data.ym,
+        industryId: selected?.industryId ?? industryId,
+        shares,
+      })
+      nav("/result")
+    } catch (e: any) {
+      setError(e?.message ?? "購入に失敗しました")
+    }
+  }
 
   return (
     <div className="min-h-screen bg-white p-[10px]">
       <div className="border border-black p-[10px]">
         <div className="flex gap-[10px] items-start">
-          {/* 左カラム（高さ固定＋縦スクロール） */}
+          {/* 左カラム */}
           <div className="w-[425px] h-[815px] pr-[6px]">
-            {/* ここに今の左UI全部そのまま */}
             <div className="w-[425px]">
               {/* 株価推移 */}
               <div className="border border-black p-[10px]">
                 <div className="text-[18px] font-bold">株価推移（参考）</div>
 
                 <div className="mt-[10px] h-[300px] border border-black bg-white flex items-center justify-center text-[12px] text-black">
-                  （グラフは後で差し替え）
-                </div>
-
-                <div className="mt-[8px] text-[12px] text-black">
-                  ※ backendに株価履歴APIが揃ったら、ここを実データに差し替えます。
+                  {selected && selected.series.length >= 2 ? (
+                    <div className="w-full h-full p-[8px]">
+                      <SimpleChart points={selected.series} />
+                    </div>
+                  ) : (
+                    <>（読み込み中）</>
+                  )}
                 </div>
               </div>
 
@@ -118,7 +181,7 @@ export default function BuyPage() {
               <div className="mt-[10px]">
                 <div className="text-[18px]">1株当たりの株価</div>
                 <div className="mt-[6px] h-[32px] w-[340px] border border-black bg-[#cccccc] px-[10px] flex items-center text-[14px]">
-                  銘柄：{industryName}　¥ {unitPrice}　+0.00%　0株
+                  銘柄：{selected?.industryName ?? "―"}　¥ {unitPrice}　{selected ? `${selected.changeRate}%` : "0%"}　{selected?.holdings ?? 0}株
                 </div>
               </div>
 
@@ -134,17 +197,22 @@ export default function BuyPage() {
 
                   <select
                     className="h-[34px] w-[240px] border border-black bg-[#cccccc] px-[10px] text-[16px]"
-                    value={industryName}
-                    onChange={(e) => setIndustryName(e.target.value)}
+                    value={industryId}
+                    onChange={(e) => setIndustryId(Number(e.target.value))}
+                    disabled={!data}
                   >
-                    <option>IT・通信</option>
-                    <option>食料品</option>
-                    <option>不動産業</option>
-                    <option>小売業</option>
-                    <option>石油・石炭製品</option>
+                    {(data?.industries ?? []).map((it) => (
+                      <option key={it.industryId} value={it.industryId}>
+                        {it.industryName}
+                      </option>
+                    ))}
                   </select>
 
-                  <button className="h-[46px] w-[46px] border-2 border-black bg-[#2f75ff] text-white text-[16px] font-bold">
+                  <button
+                    type="button"
+                    className="h-[46px] w-[46px] border-2 border-black bg-[#2f75ff] text-white text-[16px] font-bold"
+                    onClick={() => {}}
+                  >
                     保存
                   </button>
                 </div>
@@ -153,10 +221,13 @@ export default function BuyPage() {
                 <div className="mt-[10px] flex items-center gap-[10px]">
                   <div className="w-[90px] text-[16px]">株数</div>
                   <input
-                    type="number"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="\d*"
                     className="h-[50px] w-[200px] border border-black bg-[#cccccc] px-[10px] text-[18px]"
-                    value={shares}
-                    onChange={(e) => setShares(Number(e.target.value))}
+                    value={sharesText}
+                    onChange={(e) => setSharesText(onlyDigits(e.target.value))}
+                    disabled={!data}
                   />
                 </div>
 
@@ -183,20 +254,29 @@ export default function BuyPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => nav("/result")}
+                    onClick={onPurchase}
                     className="h-[40px] w-[200px] border border-black bg-[#00ff00] text-black text-[18px] font-bold"
+                    disabled={!data}
                   >
                     購入
                   </button>
                 </div>
+
+                {loading && <div className="mt-[8px] text-[12px] text-gray-600">読み込み中...</div>}
               </div>
             </div>
           </div>
 
-          {/* 右カラム（新聞：縦横スクロール） */}
+          {/* 右カラム（新聞） */}
           <div className="h-[815px] w-[1248px] overflow-auto border border-black bg-[#cccccc]">
             <div className="flex-1 min-w-0">
-              <NewspaperUI issue={news.issue} articles={news.articles} />
+              {data?.news?.issue ? (
+                <NewspaperUI issue={data.news.issue} articles={data.news.articles ?? []} />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-[12px] text-black">
+                  （読み込み中）
+                </div>
+              )}
             </div>
           </div>
         </div>

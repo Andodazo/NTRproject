@@ -94,9 +94,9 @@ function normalizeArticles(input: NewsArticle[] | undefined, need: number): News
     if (a) out.push(a)
     else {
       out.push({
-        id: `dummy-${i + 1}`,
-        headline: `記事${i + 1} 見出し`,
-        body: "（本文省略）",
+        id: `empty-${i + 1}`,
+        headline: "",
+        body: "",
         importance: 0,
       })
     }
