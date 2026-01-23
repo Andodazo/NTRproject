@@ -1,4 +1,4 @@
-// src/lib/types.ts
+// src/lib/type.ts
 
 // ---- Envelope（バックが ok/data 形式でも生データでもどっちでもOKにする想定）----
 export type AdvanceEnvelope<T> =

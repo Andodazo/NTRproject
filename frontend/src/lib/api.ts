@@ -1,7 +1,16 @@
 // src/lib/api.ts
 import { advancePost } from "./advance"
-import type { BuyInitResponse, ResultSummaryResponse, NewsGenerateResponse } from "./mockAdvance"
 
+// Local type definitions (previously imported from a non-existent "./mockAdvance")
+export type NewsGenerateResponse = unknown
+
+export type BuyInitResponse = {
+  news: NewsGenerateResponse
+  // other fields may be present; keep structure open
+  [key: string]: unknown
+}
+
+export type ResultSummaryResponse = unknown
 // ---- SetupPage ----
 export async function createScenario(req: {
   initialInvestment: number

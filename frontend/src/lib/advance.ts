@@ -20,7 +20,7 @@ function baseUrl() {
 }
 
 export async function advancePost<T>(req: AdvanceRequest): Promise<T> {
-  const url = `${baseUrl()}/api/advance` || "/api/advance"
+  const url = `${baseUrl()}/api/advance`
 
   const res = await fetch(url, {
     method: "POST",
