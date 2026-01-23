@@ -1,5 +1,6 @@
 // src/pages/BuyPage.tsx
 import { useEffect, useMemo, useState } from "react"
+import { useNavigate } from "react-router-dom"
 import { NewspaperUI } from "../components/NewspaperUI"
 import { newsGenerate } from "../lib/api"
 import type { NewsGenerateResponse } from "@/lib/api"
@@ -10,7 +11,7 @@ const SAMPLE: NewsGenerateResponse = {
     edition: "朝刊",
     publisher: "日本経済新聞社",
     publishDate: "2023-06-01",
-    weekdayJa: "木曜"
+    weekdayJa: "木曜",
   },
   articles: [
     {
@@ -18,8 +19,9 @@ const SAMPLE: NewsGenerateResponse = {
       category: "economy",
       labelJa: "経済",
       importance: 5,
-      headline: "日経平均、33年ぶり高値更新か 3万1000円台回復、国内景気回復期待で投資意欲高まる",
-      body: "（本文省略）"
+      headline:
+        "日経平均、33年ぶり高値更新か 3万1000円台回復、国内景気回復期待で投資意欲高まる",
+      body: "（本文省略）",
     },
     {
       id: "a002",
@@ -27,7 +29,7 @@ const SAMPLE: NewsGenerateResponse = {
       labelJa: "経済",
       importance: 4,
       headline: "円安止まらず140円台へ 物価上昇懸念も輸出企業には追い風",
-      body: "（本文省略）"
+      body: "（本文省略）",
     },
     {
       id: "a003",
@@ -35,7 +37,7 @@ const SAMPLE: NewsGenerateResponse = {
       labelJa: "経済",
       importance: 4,
       headline: "日銀、大規模金融緩和維持へ 植田総裁、当面は政策変更に慎重姿勢",
-      body: "（本文省略）"
+      body: "（本文省略）",
     },
     {
       id: "a006",
@@ -43,7 +45,7 @@ const SAMPLE: NewsGenerateResponse = {
       labelJa: "国際",
       importance: 3,
       headline: "米、インフレ抑制に注力 利上げ継続か停止か市場が神経質",
-      body: "（本文省略）"
+      body: "（本文省略）",
     },
     {
       id: "a010",
@@ -51,12 +53,14 @@ const SAMPLE: NewsGenerateResponse = {
       labelJa: "文化",
       importance: 1,
       headline: "生成AIアート展が盛況 デジタルクリエイティブの可能性拡大",
-      body: "（本文省略）"
-    }
-  ]
+      body: "（本文省略）",
+    },
+  ],
 }
 
 export default function BuyPage() {
+  const nav = useNavigate()
+
   // 画面左のダミー（後でAPIに差替え）
   const totalAssets = 4000
   const [industryName, setIndustryName] = useState("小売")
@@ -170,10 +174,18 @@ export default function BuyPage() {
 
                 {/* ボタン */}
                 <div className="mt-[14px] flex gap-[20px]">
-                  <button className="h-[40px] w-[200px] border border-black bg-[#ff0000] text-white text-[18px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => nav("/setup")}
+                    className="h-[40px] w-[200px] border border-black bg-[#ff0000] text-white text-[18px] font-bold"
+                  >
                     終了
                   </button>
-                  <button className="h-[40px] w-[200px] border border-black bg-[#00ff00] text-black text-[18px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => nav("/result")}
+                    className="h-[40px] w-[200px] border border-black bg-[#00ff00] text-black text-[18px] font-bold"
+                  >
                     購入
                   </button>
                 </div>
