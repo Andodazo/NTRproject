@@ -1,164 +1,351 @@
 import { defineEventHandler, readBody, createError } from 'h3';
-// AI生成ロジックをインポート (前回作成したファイル)
+import mysql from 'mysql2/promise';
 import { generateNewsLogic, type NewsResponse } from './news_generate.post';
 
 /**
  * =========================================================
  * サーバーサイド・メモリキャッシュ
  * =========================================================
- * 生成したニュースを一時的にメモリに保存します。
- * DBには保存せず、サーバー再起動で消える一時的なものです。
+ * Promise<NewsResponse | undefined> を保持します。
+ * AI生成に失敗した場合は undefined を返します。
  */
-const newsMemoryCache = new Map<string, NewsResponse>();
+const NEWS_PROMISE_CACHE = new Map<string, Promise<NewsResponse | undefined>>();
 
-// --- 型定義 ---
+/**
+ * =========================================================
+ * 型定義
+ * =========================================================
+ */
+type ActionType = "scenario.create" | "buy.init" | "buy.commit" | "result.summary";
 
-interface AdvanceBody {
-  userId: number;
-  scenarioId: number;
-  currentYearMonth: number | string; // 201005
-  // 「次へ」ボタン押下時のみ送られてくる、現在の保有株リスト
-  saveRows?: { industryId: number; numberShares: number }[];
+interface OrderItem {
+  industryId: number;
+  shares: number;
 }
 
-interface SaveApiBody {
-  userId: number;
-  scenarioId: number;
-  rows: { years: string; industryId: number; numberShares: number }[];
+interface AdvanceRequestBody {
+  action: ActionType;
+  scenarioId?: number;
+  ym?: number | string;
+  payload?: {
+    initialInvestment?: number;
+    startYear?: number;
+    monthlySaving?: number;
+    orders?: OrderItem[];
+  };
 }
 
-interface AdvanceResponse {
+interface PortfolioApiResponse {
   ok: boolean;
-  nextYearMonth: number;
-  news: NewsResponse;
-  debug?: any;
+  data: {
+    snapshots: { ym: string; cash: number; stockValue: number; totalAsset: number }[];
+  };
+}
+
+interface SaveApiResponse {
+  ok: boolean;
+  data: { saved: number };
 }
 
 /**
  * =========================================================
- * メイン処理: Advance API
+ * メインハンドラー
  * =========================================================
  */
-export default defineEventHandler(async (event): Promise<AdvanceResponse> => {
-  const requestId = `${Date.now()}`;
-  const tag = `[Advance][${requestId}]`;
+export default defineEventHandler(async (event) => {
+  const body = await readBody<AdvanceRequestBody>(event);
+  const tag = `[Advance][${body.action}]`;
+  const userId = 1;
+
+  // DB設定
+  const dbConfig = {
+    host: process.env.MYSQL_HOST || "db",
+    port: Number(process.env.MYSQL_PORT_INTERNAL || "3306"),
+    user: process.env.MYSQL_USER || "ntr",
+    password: process.env.MYSQL_PASSWORD || "ntrpass",
+    database: process.env.MYSQL_DATABASE || "ntr",
+  };
+
+  let conn: mysql.Connection | null = null;
 
   try {
-    // -----------------------------------------------------
-    // Step 1. リクエスト受信とバリデーション
-    // -----------------------------------------------------
-    const body = await readBody<AdvanceBody>(event);
-    console.log(tag, "1. リクエスト受信:", { userId: body.userId, ym: body.currentYearMonth });
-
-    if (!body || !body.userId || !body.scenarioId || !body.currentYearMonth) {
-      throw createError({ statusCode: 400, message: "必須パラメータが不足しています" });
+    if (['scenario.create', 'buy.init', 'buy.commit', 'result.summary'].includes(body.action)) {
+      conn = await mysql.createConnection(dbConfig);
     }
 
-    // 数値型に統一
-    const currentYmInt = Number(body.currentYearMonth);
-    const nextYmInt = calculateNextMonthInt(currentYmInt);
+    switch (body.action) {
+      // ---------------------------------------------------
+      // 1. シナリオ作成
+      // ---------------------------------------------------
+      case "scenario.create": {
+        const { initialInvestment, startYear, monthlySaving } = body.payload || {};
+        if (!initialInvestment || !startYear || !monthlySaving) throw createError({ statusCode: 400, message: "Missing params" });
 
-    // -----------------------------------------------------
-    // Step 2. DBへの保存 (Save API連携)
-    // -----------------------------------------------------
-    // フロントから保有株データが送られてきた場合のみ実行
-    // ※ ここで直接DBを叩くのではなく、既存のAPI(/api/save)を再利用します
-    if (body.saveRows && body.saveRows.length > 0) {
-      console.log(tag, "2. DB保存を実行中 (Internal API Call)...");
-      
-      const savePayload: SaveApiBody = {
-        userId: Number(body.userId),
-        scenarioId: Number(body.scenarioId),
-        rows: body.saveRows.map(r => ({
-          years: String(currentYmInt), // 保存するのは「現在のターン」のデータ
-          industryId: r.industryId,
-          numberShares: r.numberShares
-        }))
-      };
+        const [rows] = await conn!.execute<any[]>('SELECT MAX(scenario_id) as maxId FROM scenario_trn');
+        const nextId = Number(rows[0]?.maxId ?? 0) + 1;
 
-      try {
-        // サーバー内部から自身のAPIを呼び出す
-        const saveRes = await $fetch('/api/save', { method: 'POST', body: savePayload }) as any;
+        await conn!.execute(
+          `INSERT INTO scenario_trn (scenario_id, user_id, years_start, initial_investment, monthly_savings_amount) VALUES (?, ?, ?, ?, ?)`,
+          [nextId, userId, startYear, initialInvestment, monthlySaving] 
+        );
         
-        if (!saveRes.ok) {
-            console.error(tag, "Save API Error Response:", saveRes);
-            throw new Error("Save API returned false");
+        const currentYmInt = Number(startYear);
+        
+        // ★修正ポイント: AI生成が失敗してもシナリオ作成自体は成功させる
+        console.log(tag, `Generating initial news for ${currentYmInt}...`);
+        try {
+          await prefetchNextNews(conn!, nextId, currentYmInt);
+        } catch (e) {
+          console.error(tag, "Initial news generation failed (Non-blocking):", e);
+          // エラーはログに出すが、throwはしない（シナリオIDをクライアントに返すため）
         }
-        console.log(tag, "✔ DB保存成功");
-      } catch (e: any) {
-        console.error(tag, "✖ DB保存失敗:", e);
-        // 保存失敗はクリティカルなのでエラーを返す
-        throw createError({ statusCode: 500, message: "データの保存に失敗しました" });
+
+        return {
+          scenarioId: nextId,
+          currentYm: formatYmToString(currentYmInt)
+        };
       }
-    } else {
-        console.log(tag, "2. 保存データなし (スキップ)");
+
+      // ---------------------------------------------------
+      // 2. プレイ画面表示 (buy.init)
+      // ---------------------------------------------------
+      case "buy.init": {
+        if (!body.scenarioId) throw createError({ statusCode: 400, message: "Missing scenarioId" });
+        
+        let currentYmInt: number;
+        if (body.ym) {
+          currentYmInt = formatYmToInt(body.ym);
+        } else {
+          const [scenarios] = await conn!.execute<any[]>('SELECT years_start FROM scenario_trn WHERE scenario_id = ?', [body.scenarioId]);
+          if (!scenarios.length) throw createError({ statusCode: 404, message: "Scenario not found" });
+          currentYmInt = Number(scenarios[0].years_start);
+        }
+        
+        const turnData = await buildTurnData(conn!, userId, body.scenarioId, currentYmInt);
+
+        // 先行生成（エラーでも落とさない）
+        const nextYmInt = calculateNextMonthInt(currentYmInt);
+        prefetchNextNews(conn!, body.scenarioId, nextYmInt).catch(e => console.error("Prefetch Error:", e));
+
+        return turnData;
+      }
+
+      // ---------------------------------------------------
+      // 3. 購入実行 & 次へ (buy.commit)
+      // ---------------------------------------------------
+      case "buy.commit": {
+        if (!body.scenarioId || !body.ym || !body.payload?.orders) throw createError({ statusCode: 400, message: "Missing orders" });
+
+        const currentYmInt = formatYmToInt(body.ym);
+        const orders = body.payload.orders;
+
+        const saveRes = await $fetch<SaveApiResponse>('/api/save', {
+          method: 'POST',
+          body: {
+            userId,
+            scenarioId: body.scenarioId,
+            rows: orders.map(o => ({
+              years: String(currentYmInt),
+              industryId: o.industryId,
+              numberShares: o.shares
+            }))
+          }
+        });
+        if (!saveRes.ok) throw createError({ statusCode: 500, message: "Save failed" });
+
+        const nextYmInt = calculateNextMonthInt(currentYmInt);
+        const turnData = await buildTurnData(conn!, userId, body.scenarioId, nextYmInt);
+
+        // 先行生成
+        const afterNextYmInt = calculateNextMonthInt(nextYmInt);
+        prefetchNextNews(conn!, body.scenarioId, afterNextYmInt).catch(e => console.error("Prefetch Error:", e));
+
+        return turnData;
+      }
+
+      // ---------------------------------------------------
+      // 4. 結果発表 (result.summary)
+      // ---------------------------------------------------
+      case "result.summary": {
+        if (!body.scenarioId) throw createError({ statusCode: 400, message: "Missing scenarioId" });
+
+        console.log(tag, "Fetching full history for result graph...");
+
+        const portfolioRes = await $fetch<PortfolioApiResponse>('/api/portfolio', {
+          method: 'GET',
+          query: {
+            userId,
+            scenarioId: body.scenarioId,
+          }
+        });
+
+        const snapshots = portfolioRes.data?.snapshots || [];
+
+        return {
+          scenarioId: body.scenarioId,
+          history: snapshots,
+          finalResult: snapshots[snapshots.length - 1] || null
+        };
+      }
+
+      default:
+        throw createError({ statusCode: 404, message: "Unknown Action" });
     }
-
-    // -----------------------------------------------------
-    // Step 3. AIニュース生成 (Gemini) - メモリキャッシュ使用
-    // -----------------------------------------------------
-    // 次のターンのニュースを取得します
-    const cacheKey = `${body.scenarioId}-${nextYmInt}`;
-    let newsData: NewsResponse | undefined = newsMemoryCache.get(cacheKey);
-
-    if (!newsData) {
-      console.log(tag, `3. AIニュース生成開始: ${nextYmInt} (Cache Miss)`);
-      
-      const dateStr = formatIntToDateStr(nextYmInt); // "2010-06-01"
-      
-      // ★ generateNewsLogic の呼び出し
-      // DB保存は行わず、生成結果を受け取るだけ
-      newsData = await generateNewsLogic(
-        dateStr, // 日付 (これに基づいて生成)
-        8,       // 記事数
-        undefined, // カテゴリ(自動)
-        Math.random() < 0.3, // 30%でフェイクニュース
-        []       // ★株価コンテキストは空配列を渡す (AIは市場を知らずに書く)
-      );
-      
-      // メモリに保存
-      newsMemoryCache.set(cacheKey, newsData);
-      console.log(tag, "✔ 生成完了 & キャッシュ保存");
-    } else {
-      console.log(tag, `✔ キャッシュを使用します: ${cacheKey}`);
-    }
-
-    // -----------------------------------------------------
-    // Step 4. レスポンス返却
-    // -----------------------------------------------------
-    return {
-      ok: true,
-      nextYearMonth: nextYmInt,
-      news: newsData,
-      debug: { requestId, cached: !!newsMemoryCache.get(cacheKey) }
-    };
 
   } catch (error: any) {
     console.error(tag, "Critical Error:", error);
-    throw createError({ 
-        statusCode: error.statusCode || 500, 
-        message: error.message || "Internal Server Error" 
-    });
+    throw createError({ statusCode: 500, message: error.message || "Server Error" });
+  } finally {
+    if (conn) await conn.end();
   }
 });
 
-// --- 補助関数 ---
-
-// 201005 -> 201006, 201012 -> 201101
-function calculateNextMonthInt(ym: number): number {
-  const year = Math.floor(ym / 100);
-  const month = ym % 100;
+/**
+ * =========================================================
+ * ニュースの先行生成（プリフェッチ）ロジック
+ * =========================================================
+ * ★変更点: Promise内でエラーが発生しても reject せず、
+ * undefined を返すようにして安全性を確保します。
+ */
+async function prefetchNextNews(conn: mysql.Connection, scenarioId: number, targetYmInt: number) {
+  const cacheKey = `${scenarioId}-${targetYmInt}`;
   
-  if (month >= 12) {
-      return (year + 1) * 100 + 1;
-  } else {
-      return ym + 1;
-  }
+  if (NEWS_PROMISE_CACHE.has(cacheKey)) return NEWS_PROMISE_CACHE.get(cacheKey);
+
+  const newsPromise = (async () => {
+    try {
+      // 株価マスタから市場価格を取得
+      const [prices] = await conn.execute<any[]>(
+        `SELECT industry_id, stock_price FROM stock_price_monthly_mst WHERE years = ?`, 
+        [targetYmInt]
+      );
+      
+      const priceContext = prices.map((r: any) => ({
+        industryId: r.industry_id,
+        stockPrice: Number(r.stock_price)
+      }));
+
+      const targetYmStr = formatYmToString(targetYmInt);
+      
+      // AI生成実行
+      return await generateNewsLogic(
+        targetYmStr,
+        8, 
+        undefined, 
+        Math.random() < 0.3,
+        priceContext
+      );
+    } catch (e) {
+      console.error(`[Advance] AI Generation Failed for ${cacheKey}:`, e);
+      // ★ここで throw せず undefined を返すことで、
+      // 呼び出し元 (await) でクラッシュするのを防ぐ
+      return undefined;
+    }
+  })();
+
+  NEWS_PROMISE_CACHE.set(cacheKey, newsPromise);
+  return newsPromise;
 }
 
-// 201006 -> "2010-06-01"
-function formatIntToDateStr(ym: number): string {
+/**
+ * =========================================================
+ * ターンデータ構築ロジック
+ * =========================================================
+ */
+async function buildTurnData(conn: mysql.Connection, userId: number, scenarioId: number, ymInt: number) {
+  const ymStr = formatYmToString(ymInt);
+
+  // 1. 資産 (最新月のみ)
+  const portfolioRes = await $fetch<PortfolioApiResponse>('/api/portfolio', {
+    method: 'GET',
+    query: { userId, scenarioId, toYm: ymInt, limitMonths: 1 }
+  });
+  const snapshot = portfolioRes.data?.snapshots?.[0] || { cash: 0, stockValue: 0, totalAsset: 0 };
+
+  // 2. 株価・保有数
+  const prevYmInt = calculatePrevMonthInt(ymInt);
+  const [prices] = await conn.execute<any[]>(`SELECT industry_id, stock_price FROM stock_price_monthly_mst WHERE years = ?`, [ymInt]);
+  const [prevPrices] = await conn.execute<any[]>(`SELECT industry_id, stock_price FROM stock_price_monthly_mst WHERE years = ?`, [prevYmInt]);
+  const [holdings] = await conn.execute<any[]>(`SELECT industry_id, number_shares FROM user_log_trn WHERE user_id = ? AND scenario_id = ? AND years = ?`, [userId, scenarioId, prevYmInt]);
+
+  const priceMap = new Map<number, number>();
+  prices.forEach((r:any) => priceMap.set(r.industry_id, Number(r.stock_price)));
+  const prevPriceMap = new Map<number, number>();
+  prevPrices.forEach((r:any) => prevPriceMap.set(r.industry_id, Number(r.stock_price)));
+  const holdingMap = new Map<number, number>();
+  holdings.forEach((r:any) => holdingMap.set(r.industry_id, Number(r.number_shares)));
+
+  const industries = [];
+  const targetIds = [2, 3, 4, 5, 6]; 
+  const names: Record<number, string> = { 2: "製造", 3: "金融", 4: "IT・通信", 5: "サービス", 6: "エネルギー" };
+
+  for (const id of targetIds) {
+    const price = priceMap.get(id) || 100;
+    const prev = prevPriceMap.get(id) || price;
+    const shares = holdingMap.get(id) || 0;
+    industries.push({
+      industryId: id,
+      industryName: names[id] || `Industry ${id}`,
+      currentPrice: price,
+      changeRate: prev === 0 ? 1 : Number((price / prev).toFixed(2)),
+      holdings: shares,
+      series: [prev, price]
+    });
+  }
+
+  // 3. ニュース (キャッシュ利用)
+  let news: NewsResponse | undefined;
+  const cacheKey = `${scenarioId}-${ymInt}`;
+
+  try {
+    if (NEWS_PROMISE_CACHE.has(cacheKey)) {
+      console.log(`[Advance] 🟢 Cache HIT for ${cacheKey}`);
+      // ここで await しても、prefetchNextNews が catch しているので throw しない
+      news = await NEWS_PROMISE_CACHE.get(cacheKey);
+    } else {
+      console.log(`[Advance] 🟡 Cache MISS for ${cacheKey}`);
+      // キャッシュがない場合（初回など）、ここで直接生成を試みる
+      // ここも try-catch で囲われているため安全
+      const priceContext = industries.map(i => ({ industryId: i.industryId, stockPrice: i.currentPrice }));
+      news = await generateNewsLogic(ymStr, 8, undefined, Math.random() < 0.3, priceContext);
+      NEWS_PROMISE_CACHE.set(cacheKey, Promise.resolve(news));
+    }
+  } catch (e) {
+    // 万が一 generateNewsLogic が直接呼ばれて失敗した場合の安全策
+    console.error(`[Advance] ❌ News generation FAILED for ${cacheKey}.`, e);
+    news = undefined; // モックは使わず、undefinedとする
+  }
+
+  return {
+    scenarioId,
+    ym: ymStr,
+    totalAssets: snapshot.totalAsset, 
+    cash: snapshot.cash,             
+    industries,
+    news
+  };
+}
+
+// --- Util ---
+function formatYmToString(ym: number): string {
   const y = Math.floor(ym / 100);
   const m = String(ym % 100).padStart(2, '0');
-  return `${y}-${m}-01`;
+  return `${y}-${m}`;
+}
+
+function formatYmToInt(ym: string | number): number {
+  if (typeof ym === 'number') return ym;
+  return Number(ym.replace(/-/g, ''));
+}
+
+function calculateNextMonthInt(ym: number): number {
+  const y = Math.floor(ym / 100);
+  const m = ym % 100;
+  return m >= 12 ? (y + 1) * 100 + 1 : ym + 1;
+}
+
+function calculatePrevMonthInt(ym: number): number {
+  const y = Math.floor(ym / 100);
+  const m = ym % 100;
+  return m <= 1 ? (y - 1) * 100 + 12 : ym - 1;
 }
