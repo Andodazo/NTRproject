@@ -1,7 +1,8 @@
+// src/pages/ResultPage.tsx
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { getResultSummary } from "../lib/api"
-import { getScenarioId } from "../lib/storage"
+import { getScenarioId, getCurrentYm, setCurrentYm } from "../lib/storage"
 
 function yen(n: number) {
   const v = Math.round(n)
@@ -34,21 +35,50 @@ function SimpleChart({ points }: { points: number[] }) {
   )
 }
 
-// Advance.post の result 想定（最低限）
-type TimePoint = { ym: string; totalAssets: number }
-type ResultSummaryResponse = {
-  asOfYm?: string
-  monthLabel?: string
-  comment?: string
-  // どちらかで来ても対応
-  points?: number[]
-  totalAssetsSeries?: TimePoint[]
-  totalAssets?: number
+function normalizeYmLabel(ym: string) {
+  const d = String(ym ?? "").replace(/[^\d]/g, "")
+  if (d.length === 6) return `${d.slice(0, 4)}-${d.slice(4, 6)}`
+  if (d.length === 8) return `${d.slice(0, 4)}-${d.slice(4, 6)}`
+  return ym || "—"
+}
+
+// "YYYY-MM" or "YYYYMM" -> YYYYMM(int)
+function ymToInt(ym: string): number {
+  return Number(String(ym ?? "").replace(/[^\d]/g, ""))
+}
+function intToYmStr(ymInt: number): string {
+  const y = Math.floor(ymInt / 100)
+  const m = String(ymInt % 100).padStart(2, "0")
+  return `${y}-${m}`
+}
+function nextYm(ym: string): string {
+  const n = ymToInt(ym)
+  if (!Number.isFinite(n) || n <= 0) return ym
+  const y = Math.floor(n / 100)
+  const m = n % 100
+  const next = m >= 12 ? (y + 1) * 100 + 1 : n + 1
+  return intToYmStr(next)
+}
+
+// ★ Buy→Resultへ「当月」を渡すキー
+const RESULT_YM_KEY = "ntr_resultYm"
+
+// ✅ comment をどんな形でも拾う（string / {text} / data配下 / news.comment.text など）
+function pickCommentText(raw: any): string {
+  const cands = [
+    raw?.comment,
+    raw?.data?.comment,
+    raw?.comment?.text,
+    raw?.data?.comment?.text,
+    raw?.news?.comment?.text,
+    raw?.data?.news?.comment?.text,
+  ]
+  const s = cands.find((v) => typeof v === "string" && v.trim().length > 0) as string | undefined
+  return s?.trim() ?? ""
 }
 
 export default function ResultPage() {
   const nav = useNavigate()
-  const scenarioId = getScenarioId()
 
   const [loading, setLoading] = useState(true)
   const [monthLabel, setMonthLabel] = useState("—")
@@ -58,29 +88,42 @@ export default function ResultPage() {
 
   useEffect(() => {
     let alive = true
+
     async function load() {
       try {
         setLoading(true)
         setError(null)
 
-        const res = (await getResultSummary(scenarioId)) as ResultSummaryResponse
-        if (!alive) return
-
-        // 月表示
-        if (res?.monthLabel) setMonthLabel(res.monthLabel)
-        else if (res?.asOfYm) setMonthLabel(res.asOfYm)
-
-        // グラフ
-        if (Array.isArray(res?.points) && res.points.length >= 2) {
-          setChartPoints(res.points)
-        } else if (Array.isArray(res?.totalAssetsSeries) && res.totalAssetsSeries.length >= 2) {
-          setChartPoints(res.totalAssetsSeries.map((p) => p.totalAssets))
-        } else {
-          setChartPoints([])
+        const scenarioId = getScenarioId()
+        if (!scenarioId) {
+          setError("scenarioId が見つかりません。Setup からやり直してください。")
+          setLoading(false)
+          return
         }
 
-        // コメント
-        if (typeof res?.comment === "string") setComment(res.comment)
+        // ★ Result表示は「当月」を優先。なければ currentYm
+        const ymForResult = sessionStorage.getItem(RESULT_YM_KEY) || getCurrentYm()
+        const raw = await getResultSummary({ scenarioId, ym: ymForResult })
+        if (!alive) return
+
+        // ---- 見出し ----
+        const asOfYm = typeof raw?.asOfYm === "string" ? raw.asOfYm : ymForResult
+        const monthLabelStr = typeof raw?.monthLabel === "string" ? raw.monthLabel : normalizeYmLabel(asOfYm)
+        setMonthLabel(`${monthLabelStr} シミュレータ結果`)
+
+        // ---- グラフ ----
+        const pts = Array.isArray(raw?.points) ? raw.points.map((n: any) => Number(n) || 0) : []
+        setChartPoints(pts.length >= 2 ? pts : [])
+
+        // ---- コメント ----
+        const c = pickCommentText(raw)
+        setComment(c || "（相場解説コメント未生成：APIの返却に comment が含まれていません）")
+
+        // ★ 次へ（Buy）では「次月」を表示したいので currentYm を next に進める
+        if (asOfYm) setCurrentYm(nextYm(String(asOfYm)))
+
+        // 使い終わったら削除
+        sessionStorage.removeItem(RESULT_YM_KEY)
       } catch (e: any) {
         if (!alive) return
         setError(e?.message ?? "結果取得に失敗しました")
@@ -88,11 +131,12 @@ export default function ResultPage() {
         if (alive) setLoading(false)
       }
     }
+
     load()
     return () => {
       alive = false
     }
-  }, [scenarioId])
+  }, [])
 
   const total = useMemo(() => {
     if (chartPoints.length >= 1) return Math.round(chartPoints[chartPoints.length - 1] ?? 0)
@@ -104,14 +148,18 @@ export default function ResultPage() {
       <div className="mx-auto w-[1248px] min-h-[1042px] p-[19px]">
         <div className="border-2 border-black w-full h-full">
           <div className="p-[28px]">
-            <div className="text-center text-[28px] font-semibold tracking-wide">{monthLabel} シミュレータ結果</div>
+            <div className="text-center text-[28px] font-semibold tracking-wide">{monthLabel}</div>
 
             <div className="mt-[18px] mx-auto w-[700px] border border-black bg-white p-[14px]">
               <div className="h-[240px]">
                 {chartPoints.length >= 2 ? (
                   <SimpleChart points={chartPoints} />
-                ) : (
+                ) : loading ? (
                   <div className="w-full h-full flex items-center justify-center text-[12px] text-gray-600">（読み込み中）</div>
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-[12px] text-gray-600">
+                    （グラフデータがありません）
+                  </div>
                 )}
               </div>
 
@@ -127,7 +175,6 @@ export default function ResultPage() {
               </div>
             </div>
 
-
             <div className="mt-[18px] flex items-center justify-center gap-[120px]">
               <button
                 type="button"
@@ -140,12 +187,18 @@ export default function ResultPage() {
                 type="button"
                 onClick={() => nav("/buy")}
                 className="w-[120px] h-[42px] border-2 border-black bg-[#00b050] text-white font-semibold"
+                disabled={!!error}
+                title={error ?? ""}
               >
                 次へ
               </button>
             </div>
 
             {loading && <div className="mt-[8px] text-center text-[12px] text-gray-600">読み込み中...</div>}
+
+            {error && (
+              <div className="mt-[10px] text-center text-[12px] text-red-600 whitespace-pre-wrap">{error}</div>
+            )}
           </div>
         </div>
       </div>
