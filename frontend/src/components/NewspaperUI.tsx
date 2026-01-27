@@ -8,7 +8,7 @@ export type NewsIssue = {
   paperName: string
   edition?: string
   publisher?: string
-  publishDate: string // YYYY-MM-DD
+  publishDate: string
   weekdayJa?: string
 }
 
@@ -56,19 +56,16 @@ const BORDER_IN = 3
 const BG = "#cfcfcf"
 const PAPER_BG = "#fff"
 
-const HEAD_H = 74
-const HEAD_FONT = 34
+const HEAD_H = 90 // 少し増やす
+const HEAD_FONT = 30
 const BODY_FONT = 16
 
-// 右上の「新聞名/日付」列
 const MAST_COL_W = 110
 const MAST_NAME_H = 420
 const MAST_DATE_H = 130
 
-// 新聞名の左に置く「見出し1（縦）」列
 const H1_COL_W = 70
 
-// 写真枠
 const PHOTO_BOX = { w: 300, h: 190 }
 
 // --------------------
@@ -87,19 +84,11 @@ function fmtDate(issue?: NewsIssue) {
 function normalizeArticles(input: NewsArticle[] | undefined, need: number): NewsArticle[] {
   const arr = (input ?? []).slice()
   arr.sort((a, b) => (b.importance ?? 0) - (a.importance ?? 0))
-
   const out: NewsArticle[] = []
   for (let i = 0; i < need; i++) {
     const a = arr[i]
     if (a) out.push(a)
-    else {
-      out.push({
-        id: `empty-${i + 1}`,
-        headline: "",
-        body: "",
-        importance: 0,
-      })
-    }
+    else out.push({ id: `empty-${i + 1}`, headline: "", body: "", importance: 0 })
   }
   return out
 }
@@ -113,16 +102,33 @@ function toDataUrl(img?: { contentType?: string; base64?: string }) {
   return `data:${img.contentType ?? "image/webp"};base64,${img.base64}`
 }
 
+// ✅ 見出し：長いほど小さく（もっと強め）
+function fitHeadlineFont(text: string, base: number) {
+  const len = safeText(text).length
+  if (len >= 80) return Math.max(14, base - 18)
+  if (len >= 60) return Math.max(16, base - 14)
+  if (len >= 45) return Math.max(18, base - 10)
+  if (len >= 32) return Math.max(20, base - 8)
+  if (len >= 24) return Math.max(22, base - 6)
+  return base
+}
+
+// ✅ 本文：長いほど小さく（強め）
+function fitBodyFont(text: string, base: number) {
+  const len = safeText(text).length
+  if (len >= 1600) return Math.max(10, base - 6)
+  if (len >= 1200) return Math.max(11, base - 5)
+  if (len >= 900) return Math.max(12, base - 4)
+  if (len >= 700) return Math.max(13, base - 3)
+  if (len >= 520) return Math.max(14, base - 2)
+  if (len >= 380) return Math.max(15, base - 1)
+  return base
+}
+
 // --------------------
 // Small UI parts
 // --------------------
-function Frame({
-  children,
-  style,
-}: {
-  children: React.ReactNode
-  style?: React.CSSProperties
-}) {
+function Frame({ children, style }: { children: React.ReactNode; style?: React.CSSProperties }) {
   return (
     <div
       style={{
@@ -130,7 +136,7 @@ function Frame({
         border: `${BORDER_OUT}px solid #000`,
         padding: 10,
         boxSizing: "border-box",
-        overflow: "hidden", // ★はみ出しクリップ（侵食対策）
+        overflow: "hidden",
         ...style,
       }}
     >
@@ -174,7 +180,15 @@ function Frame({
   )
 }
 
+/**
+ * ✅ 見出し：省略しない
+ * - clamp を捨てる
+ * - 代わりに「小さくする + 折り返し」を強める
+ */
 function HeaderBar({ text }: { text: string }) {
+  const t = safeText(text)
+  const fs = fitHeadlineFont(t, HEAD_FONT)
+
   return (
     <div
       style={{
@@ -183,76 +197,82 @@ function HeaderBar({ text }: { text: string }) {
         borderBottom: `${BORDER_OUT}px solid #000`,
         display: "flex",
         alignItems: "center",
-        padding: "0 14px",
+        padding: "0 12px",
         boxSizing: "border-box",
-        fontSize: HEAD_FONT,
+        fontSize: fs,
         fontWeight: 900,
         color: "#000",
         overflow: "hidden",
-        whiteSpace: "nowrap",
-        textOverflow: "ellipsis",
         minWidth: 0,
+
+        // ✅ 省略しない：折り返して詰める
+        whiteSpace: "normal",
+        lineHeight: 1.05,
+        wordBreak: "break-word",
+        overflowWrap: "anywhere",
       }}
     >
-      {text}
+      {t || "（見出し未生成）"}
     </div>
   )
 }
 
 /**
- * ✅ “新聞っぽく”縦書きで折り返す
- * - ここで \n を勝手に挿入しない（＝列が増えすぎて侵食する原因になる）
- * - 代わりに CSS の折り返しを強化
- * - それでも長すぎる分は「枠内でクリップ」する（新聞の続きは次面、みたいな見え方）
+ * ✅ 本文（縦書き）
+ * - 「切れない」を優先して、本文枠だけスクロール可能にする
+ * - 文字サイズも長さで縮小
  */
-function VBody({ text }: { text: string }) {
+function VBody({
+  text,
+  variant = "normal",
+}: {
+  text: string
+  variant?: "normal" | "withPhoto" | "tight"
+}) {
+  const shown = safeText(text)
+  const fs = fitBodyFont(shown, BODY_FONT)
+
+  // variant で「読みやすさ」を少し調整
+  const paddingInline = variant === "tight" ? 6 : 8
+  const paddingBlock = variant === "tight" ? 3 : 4
+  const lineHeight = variant === "tight" ? 1.5 : 1.55
+
   return (
     <div
       style={{
         writingMode: "vertical-rl",
         textOrientation: "mixed",
 
-        fontSize: BODY_FONT,
-        lineHeight: 1.55,
+        fontSize: fs,
+        lineHeight,
         color: "#000",
 
-        // ★枠内で完結（侵食防止の本体）
         width: "100%",
         height: "100%",
         minWidth: 0,
         minHeight: 0,
         maxWidth: "100%",
         maxHeight: "100%",
-        overflow: "hidden",
         boxSizing: "border-box",
 
-        // ★端で切れないように少し余白
-        paddingInline: 8,
-        paddingBlock: 4,
+        paddingInline,
+        paddingBlock,
 
-        // ★改行は活かす（ユーザーが入れた \n はそのまま）
         whiteSpace: "pre-wrap",
-
-        // ★長文（スペース無し）でも折り返す
         wordBreak: "break-all",
         overflowWrap: "anywhere",
-
-        // ★日本語の禁則っぽさを少し良くする（対応ブラウザなら）
         lineBreak: "strict" as any,
+
+        // ✅ 切れない：本文だけスクロール（縦書きでもOK）
+        overflow: "auto",
       }}
     >
-      {safeText(text)}
+      {shown || "（本文未生成）"}
     </div>
   )
 }
 
-function BodyBox({
-  children,
-  style,
-}: {
-  children: React.ReactNode
-  style?: React.CSSProperties
-}) {
+function BodyBox({ children, style }: { children: React.ReactNode; style?: React.CSSProperties }) {
   return (
     <div
       style={{
@@ -295,11 +315,7 @@ function PhotoBox({
       }}
     >
       {src ? (
-        <img
-          src={src}
-          alt={img?.alt ?? "photo"}
-          style={{ width: "100%", height: "100%", objectFit: "cover" }}
-        />
+        <img src={src} alt={img?.alt ?? "photo"} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
       ) : (
         <span style={{ fontSize: 16 }}>{label}</span>
       )}
@@ -325,7 +341,7 @@ function ArticleCard({
         display: "grid",
         gridTemplateRows: noHeader ? "1fr" : `${HEAD_H}px 1fr`,
         minHeight: 0,
-        minWidth: 0, // ★重要（グリッド内の侵食防止）
+        minWidth: 0,
       }}
     >
       {noHeader ? null : <HeaderBar text={header} />}
@@ -369,6 +385,9 @@ export function NewspaperUI({
   const innerW = pageWidth * 2 + pageGap + OUTER_PAD * 2
   const innerH = pageHeight + OUTER_PAD * 2
 
+  const h1Text = safeText(A1.headline) || "記事1 見出し"
+  const h1Fs = fitHeadlineFont(h1Text, 34)
+
   return (
     <div className={className ?? ""}>
       <div
@@ -381,14 +400,7 @@ export function NewspaperUI({
           border: "1px solid #000",
         }}
       >
-        <div
-          style={{
-            position: "relative",
-            width: innerW,
-            minWidth: innerW,
-            height: innerH,
-          }}
-        >
+        <div style={{ position: "relative", width: innerW, minWidth: innerW, height: innerH }}>
           <div
             style={{
               position: "absolute",
@@ -400,16 +412,14 @@ export function NewspaperUI({
               gap: pageGap,
             }}
           >
-            {/* =========================
-                LEFT PAGE (記事6/5/8/7)
-               ========================= */}
+            {/* LEFT PAGE */}
             <Frame style={{ width: pageWidth, height: pageHeight }}>
               <div
                 style={{
                   width: "100%",
                   height: "100%",
                   display: "grid",
-                  gridTemplateColumns: "0.9fr 1.1fr", // 6を少し狭め、5を少し広め
+                  gridTemplateColumns: "0.9fr 1.1fr",
                   gridTemplateRows: "0.46fr 0.54fr",
                   gap: 12,
                   minHeight: 0,
@@ -417,20 +427,18 @@ export function NewspaperUI({
                   overflow: "hidden",
                 }}
               >
-                {/* 記事6（普通の見出し＋本文） */}
                 <ArticleCard header={safeText(A6.headline) || "記事6 見出し"}>
                   <BodyBox style={{ padding: 14 }}>
-                    <VBody text={safeText(A6.body) || "（本文省略）"} />
+                    <VBody text={safeText(A6.body)} variant="normal" />
                   </BodyBox>
                 </ArticleCard>
 
-                {/* 記事5（写真＋本文：写真の下にも本文を表示） */}
                 <ArticleCard header={safeText(A5.headline) || "記事5 見出し"}>
                   <div
                     style={{
                       display: "grid",
                       gridTemplateColumns: `${PHOTO_BOX.w}px minmax(0, 1fr)`,
-                      gridTemplateRows: `${PHOTO_BOX.h}px minmax(0, 1fr)`, // ★上=写真高さ / 下=本文
+                      gridTemplateRows: `${PHOTO_BOX.h}px minmax(0, 1fr)`,
                       gap: 12,
                       padding: 12,
                       boxSizing: "border-box",
@@ -441,29 +449,17 @@ export function NewspaperUI({
                       alignItems: "start",
                     }}
                   >
-                    {/* 写真：左上 */}
                     <PhotoBox
                       img={IMG4}
-                      style={{
-                        width: PHOTO_BOX.w,
-                        height: PHOTO_BOX.h,
-                        justifySelf: "start",
-                        alignSelf: "start",
-                      }}
+                      style={{ width: PHOTO_BOX.w, height: PHOTO_BOX.h, justifySelf: "start", alignSelf: "start" }}
                     />
-
-                    {/* 右上は空白（新聞っぽい余白） */}
                     <div style={{ minWidth: 0, minHeight: 0 }} />
-
-                    {/* 本文：2列ぶち抜き（写真の下に回り込む） */}
                     <BodyBox style={{ gridColumn: "1 / span 2" }}>
-                      <VBody text={safeText(A5.body) || "（本文省略）"} />
+                      <VBody text={safeText(A5.body)} variant="withPhoto" />
                     </BodyBox>
                   </div>
                 </ArticleCard>
 
-
-                {/* 記事8 */}
                 <ArticleCard header={safeText(A8.headline) || "記事8 見出し"}>
                   <div
                     style={{
@@ -482,24 +478,18 @@ export function NewspaperUI({
                   >
                     <PhotoBox
                       img={IMG3}
-                      style={{
-                        width: PHOTO_BOX.w,
-                        height: PHOTO_BOX.h,
-                        justifySelf: "start",
-                        alignSelf: "start",
-                      }}
+                      style={{ width: PHOTO_BOX.w, height: PHOTO_BOX.h, justifySelf: "start", alignSelf: "start" }}
                     />
                     <div style={{ minWidth: 0, minHeight: 0 }} />
                     <BodyBox style={{ gridColumn: "1 / span 2" }}>
-                      <VBody text={safeText(A8.body) || "（本文省略）"} />
+                      <VBody text={safeText(A8.body)} variant="withPhoto" />
                     </BodyBox>
                   </div>
                 </ArticleCard>
 
-                {/* 記事7 */}
                 <ArticleCard header={safeText(A7.headline) || "記事7 見出し"}>
                   <BodyBox style={{ padding: 14 }}>
-                    <VBody text={safeText(A7.body) || "（本文省略）"} />
+                    <VBody text={safeText(A7.body)} variant="tight" />
                   </BodyBox>
                 </ArticleCard>
 
@@ -520,9 +510,7 @@ export function NewspaperUI({
               </div>
             </Frame>
 
-            {/* =========================
-                RIGHT PAGE (記事2/1 + 見出し1縦 + 新聞名/日付 + 記事4/3)
-               ========================= */}
+            {/* RIGHT PAGE */}
             <Frame style={{ width: pageWidth, height: pageHeight }}>
               <div
                 style={{
@@ -536,7 +524,6 @@ export function NewspaperUI({
                   overflow: "hidden",
                 }}
               >
-                {/* 上段：記事2 / (写真+記事1本文) / 見出し1縦 / 新聞名日付 */}
                 <div
                   style={{
                     display: "grid",
@@ -547,14 +534,12 @@ export function NewspaperUI({
                     overflow: "hidden",
                   }}
                 >
-                  {/* 記事2 */}
                   <ArticleCard header={safeText(A2.headline) || "記事2 見出し"}>
                     <BodyBox style={{ padding: 14 }}>
-                      <VBody text={safeText(A2.body) || "（本文省略）"} />
+                      <VBody text={safeText(A2.body)} variant="normal" />
                     </BodyBox>
                   </ArticleCard>
 
-                  {/* 中：写真 + 記事1本文（隙間なし・貫通なし） */}
                   <div
                     style={{
                       background: PAPER_BG,
@@ -578,11 +563,11 @@ export function NewspaperUI({
                       }}
                     />
                     <BodyBox style={{ padding: 14 }}>
-                      <VBody text={safeText(A1.body) || "（本文省略）"} />
+                      <VBody text={safeText(A1.body)} variant="normal" />
                     </BodyBox>
                   </div>
 
-                  {/* 見出し1（縦） */}
+                  {/* 見出し1（縦）：省略しない（小さくして収める） */}
                   <div
                     style={{
                       background: BG,
@@ -601,19 +586,20 @@ export function NewspaperUI({
                       style={{
                         writingMode: "vertical-rl",
                         textOrientation: "mixed",
-                        fontSize: 34,
+                        fontSize: h1Fs,
                         fontWeight: 900,
                         color: "#000",
-                        lineHeight: 1.1,
+                        lineHeight: 1.05,
                         maxHeight: "100%",
                         overflow: "hidden",
+                        wordBreak: "break-all",
+                        overflowWrap: "anywhere",
                       }}
                     >
-                      {safeText(A1.headline) || "記事1 見出し"}
+                      {h1Text}
                     </div>
                   </div>
 
-                  {/* 新聞名/日付 */}
                   <div
                     style={{
                       background: BG,
@@ -643,6 +629,7 @@ export function NewspaperUI({
                           fontWeight: 900,
                           color: "#000",
                           lineHeight: 1.05,
+                          overflow: "hidden",
                         }}
                       >
                         {paperName}
@@ -659,14 +646,7 @@ export function NewspaperUI({
                         overflow: "hidden",
                       }}
                     >
-                      <div
-                        style={{
-                          textOrientation: "mixed",
-                          fontSize: 18,
-                          fontWeight: 800,
-                          color: "#000",
-                        }}
-                      >
+                      <div style={{ textOrientation: "mixed", fontSize: 18, fontWeight: 800, color: "#000" }}>
                         {dateText}
                       </div>
                     </div>
@@ -675,7 +655,6 @@ export function NewspaperUI({
                   </div>
                 </div>
 
-                {/* 下段：記事4 / 記事3 */}
                 <div
                   style={{
                     display: "grid",
@@ -686,7 +665,6 @@ export function NewspaperUI({
                     overflow: "hidden",
                   }}
                 >
-                  {/* 記事4 */}
                   <ArticleCard header={safeText(A4.headline) || "記事4 見出し"}>
                     <div
                       style={{
@@ -705,24 +683,18 @@ export function NewspaperUI({
                     >
                       <PhotoBox
                         img={IMG2}
-                        style={{
-                          width: PHOTO_BOX.w,
-                          height: PHOTO_BOX.h,
-                          justifySelf: "start",
-                          alignSelf: "start",
-                        }}
+                        style={{ width: PHOTO_BOX.w, height: PHOTO_BOX.h, justifySelf: "start", alignSelf: "start" }}
                       />
                       <div style={{ minWidth: 0, minHeight: 0 }} />
                       <BodyBox style={{ gridColumn: "1 / span 2" }}>
-                        <VBody text={safeText(A4.body) || "（本文省略）"} />
+                        <VBody text={safeText(A4.body)} variant="withPhoto" />
                       </BodyBox>
                     </div>
                   </ArticleCard>
 
-                  {/* 記事3 */}
                   <ArticleCard header={safeText(A3.headline) || "記事3 見出し"}>
                     <BodyBox style={{ padding: 14 }}>
-                      <VBody text={safeText(A3.body) || "（本文省略）"} />
+                      <VBody text={safeText(A3.body)} variant="tight" />
                     </BodyBox>
                   </ArticleCard>
                 </div>
