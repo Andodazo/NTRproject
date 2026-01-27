@@ -2,11 +2,11 @@
 import React, { useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { createScenario } from "../lib/api"
-import { setScenarioId } from "../lib/storage"
+import { setScenarioId, setCurrentYm } from "../lib/storage" // ★追加
 
 const onlyDigits = (s: string) => s.replace(/[^\d]/g, "")
 const MIN_YYYYMM = 198301
-const MAX_YYYYMM = 202601 // ← マジックナンバーで上限固定（必要に応じて変更）
+const MAX_YYYYMM = 202601
 
 const clampMin = (value: string, min: number) => {
   if (value === "") return ""
@@ -15,51 +15,40 @@ const clampMin = (value: string, min: number) => {
   return String(Math.max(min, n))
 }
 
-// YYYYMM用：数字だけにして最大6桁にする
-const toYYYYMM = (s: string) => {
-  const d = onlyDigits(s).slice(0, 6)
-  return d
-}
+const toYYYYMM = (s: string) => onlyDigits(s).slice(0, 6)
 
-// YYYYMMの妥当性チェック＆補正（onBlur用）
 const normalizeYYYYMM = (s: string, min: number, max: number) => {
   if (s === "") return ""
   const d = toYYYYMM(s)
-  if (d.length < 6) return d // 入力途中は触らない
-
+  if (d.length < 6) return d
   let y = Number(d.slice(0, 4))
   let m = Number(d.slice(4, 6))
   if (!Number.isFinite(y) || !Number.isFinite(m)) return d
-
   if (m < 1) m = 1
   if (m > 12) m = 12
-
   const fixed = Number(`${String(y).padStart(4, "0")}${String(m).padStart(2, "0")}`)
   return String(Math.min(max, Math.max(min, fixed)))
 }
 
-
 export default function SetupPage() {
   const nav = useNavigate()
 
-  // 初期値
   const [initialInvestment, setInitialInvestmentState] = useState<string>("1000000")
-  const [startYears, setStartYearsState] = useState<string>("198401") // YYYYMM
+  const [startYears, setStartYearsState] = useState<string>("198401")
   const [monthlyContribution, setMonthlyContributionState] = useState<string>("10000")
 
   const parsed = useMemo(() => {
-    // 数字以外が混じってない前提（onChangeで除去するが念のため）
     const aStr = onlyDigits(initialInvestment)
     const bStr = toYYYYMM(startYears)
     const cStr = onlyDigits(monthlyContribution)
 
     const a = Number(aStr)
-    const b = Number(bStr) // YYYYMM を数値として渡す
+    const b = Number(bStr)
     const c = Number(cStr)
 
     const ok =
       aStr !== "" &&
-      bStr.length === 6 && // YYYYMM必須
+      bStr.length === 6 &&
       cStr !== "" &&
       Number.isFinite(a) &&
       Number.isFinite(b) &&
@@ -80,11 +69,12 @@ export default function SetupPage() {
 
     const res = await createScenario({
       initialInvestment: parsed.a,
-      startYear: parsed.b, // YYYYMM
+      startYear: parsed.b,
       monthlySaving: parsed.c,
     })
 
     setScenarioId(res.scenarioId)
+    setCurrentYm(res.currentYm) // ★これが無いと buy.init / result.summary が Missing ym で落ちる
     nav("/buy")
   }
 
@@ -99,10 +89,7 @@ export default function SetupPage() {
 
         <div className="mt-[25px] w-full flex justify-center">
           <div className="w-[600px] flex flex-col gap-[5px]">
-            {/* 初期投資額 */}
-            <div className="h-[50px] text-[30px] leading-[50px] text-black text-center">
-              初期投資額
-            </div>
+            <div className="h-[50px] text-[30px] leading-[50px] text-black text-center">初期投資額</div>
             <input
               type="text"
               inputMode="numeric"
@@ -113,10 +100,7 @@ export default function SetupPage() {
               className="h-[50px] w-[600px] border-2 border-black bg-[#cccccc] text-[25px] px-[12px] outline-none text-center"
             />
 
-            {/* 開始年数（YYYYMM） */}
-            <div className="h-[50px] text-[30px] leading-[50px] text-black text-center">
-              開始年数（YYYYMM）
-            </div>
+            <div className="h-[50px] text-[30px] leading-[50px] text-black text-center">開始年数（YYYYMM）</div>
             <input
               type="text"
               inputMode="numeric"
@@ -128,10 +112,7 @@ export default function SetupPage() {
               className="h-[50px] w-[600px] border-2 border-black bg-[#cccccc] text-[25px] px-[12px] outline-none text-center"
             />
 
-            {/* 月積立額 */}
-            <div className="h-[50px] text-[30px] leading-[50px] text-black text-center">
-              月積立額
-            </div>
+            <div className="h-[50px] text-[30px] leading-[50px] text-black text-center">月積立額</div>
             <input
               type="text"
               inputMode="numeric"
