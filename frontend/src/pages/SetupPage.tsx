@@ -5,7 +5,7 @@ import { createScenario } from "../lib/api"
 import { setScenarioId, setCurrentYm } from "../lib/storage" // ★追加
 
 const onlyDigits = (s: string) => s.replace(/[^\d]/g, "")
-const MIN_YYYYMM = 198301
+const MIN_YYYYMM = 197702 // ★変更：1977/02
 const MAX_YYYYMM = 202601
 
 const clampMin = (value: string, min: number) => {
@@ -34,7 +34,7 @@ export default function SetupPage() {
   const nav = useNavigate()
 
   const [initialInvestment, setInitialInvestmentState] = useState<string>("1000000")
-  const [startYears, setStartYearsState] = useState<string>("198401")
+  const [startYears, setStartYearsState] = useState<string>("197702") // ★変更（推奨）
   const [monthlyContribution, setMonthlyContributionState] = useState<string>("10000")
 
   const parsed = useMemo(() => {
@@ -128,7 +128,7 @@ export default function SetupPage() {
                 onClick={onStart}
                 className="h-[60px] w-[300px] border-2 border-black bg-[#66cc66] text-[35px] font-bold text-white rounded-[4px]"
               >
-                開始
+                スタート
               </button>
             </div>
           </div>
