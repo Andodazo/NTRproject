@@ -1,4 +1,3 @@
-// server/api/news_generate.post.ts
 import { z } from "zod"
 import { GoogleGenerativeAI } from "@google/generative-ai"
 import { createError, defineEventHandler, readBody } from "h3"
@@ -28,27 +27,39 @@ export type NewsResponse = {
     paperName: string
     edition: string
     publisher: string
-    publishDate: string // "2010年5月号"
+    publishDate: string
   }
   articles: Article[]
   comment: {
     text: string
     relatedArticleIds: string[]
   }
-  // ★ モック判定を不要にするため、ここには isMock を入れない（モック自体を廃止）
 }
 
 const bodySchema = z.object({
   date: z.string().min(1),
   articleCount: z.number().int().min(1).max(30).optional().default(8),
-  sections: z
-    .array(z.enum(["economy", "politics", "world", "society", "sports", "culture"]))
-    .optional(),
+  sections: z.array(z.enum(["economy", "politics", "world", "society", "sports", "culture"])).optional(),
 })
 
-// 画像プレースホルダー（UIの都合で残す）
 const PLACEHOLDER_WEBP_BASE64 =
   "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AA/vuUAAA="
+
+// ✅ comment が空の時に必ず作る
+function buildFallbackMarketComment(issueDateStr: string, articles: Article[]): string {
+  const top = [...articles]
+    .sort((a, b) => b.importance - a.importance || a.id.localeCompare(b.id))
+    .slice(0, 3)
+
+  const heads = top.map((a) => `・${a.labelJa}「${a.headline}」`).join("\n")
+
+  // 200〜350字くらいを意識（厳密に数えてないけどこの長さは概ね入る）
+  return [
+    `${issueDateStr}の相場材料を整理します。`,
+    `主な材料：\n${heads || "・主要材料は限定的"}`,
+    `株価は為替や金利見通し、企業業績の変化に反応しやすい局面です。短期のノイズに振られず、分散とニュースの強弱を見て判断するのが無難でしょう。`,
+  ].join("\n")
+}
 
 export async function generateNewsLogic(
   dateInput: string | number,
@@ -60,40 +71,35 @@ export async function generateNewsLogic(
   const config = useRuntimeConfig()
   const apiKey = (config as any).geminiApiKey || process.env.GEMINI_API_KEY || ""
 
-  // ✅ モック禁止：キーがないならエラー
-  if (!apiKey) {
-    throw createError({
-      statusCode: 500,
-      statusMessage: "GEMINI_API_KEY is not set (mock disabled)",
-    })
-  }
-
   const finalArticleCount = !articleCount || articleCount < 1 ? 8 : articleCount
   const defaultSections: Category[] = ["economy", "politics", "world", "society", "sports", "culture"]
   const finalSections = !sections || sections.length === 0 ? defaultSections : sections
 
   const issueDateStr = formatToIssueDate(dateInput)
 
+  // ✅ モック禁止：キーが無いならエラー
+  if (!apiKey) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: "GEMINI_API_KEY is not set (mock disabled)",
+    })
+  }
+
   const priceContext =
     currentPrices.length > 0
       ? "\n【参照：現在の市場データ】\n" +
-        currentPrices
-          .map((p) => `- 業界ID ${p.industryId}: 株価 ${p.stockPrice}円`)
-          .join("\n")
+        currentPrices.map((p) => `- 業界ID ${p.industryId}: 株価 ${p.stockPrice}円`).join("\n")
       : ""
 
   const genAI = new GoogleGenerativeAI(apiKey)
-
-  // ✅ JSONを出させる（SDKが対応していれば効く）
-  // ※ もし型やSDK差でコケる場合はここだけ外してもOK（プロンプト側でもJSON強制してる）
   const model = genAI.getGenerativeModel({
-    model: "gemini-2.5-flash-lite",
+    model: "gemini-2.5-flash",
     generationConfig: {
-      responseMimeType: "application/json",
-    } as any,
+      temperature: 0.9,
+      topP: 0.95,
+    },
   })
 
-  // ▼▼▼ プロンプト作成 ▼▼▼
   const basePrompt = [
     "あなたは経済関連の新聞社です。",
     "ユーザからの入力の日付当時のニュースを、見出しと本文で新聞のように作成してください。",
@@ -114,12 +120,22 @@ export async function generateNewsLogic(
     "【制約条件】",
     `- publishDate は "${issueDateStr}"（この年月の月刊誌として振る舞ってください）`,
     priceContext,
-    // ★ 追加：priceContext の扱いを明示（あなたの希望）
-    "【重要】「参照：現在の市場データ」は雰囲気補助です。史実に反する断定は避け、必要なら一般的な表現に留めてください。",
     `- 記事数は ${finalArticleCount} 件`,
     `- category は次のいずれかのみ: ${finalSections.join(", ")}`,
     "- articles の各要素に id(a001形式), category, labelJa(日本語ラベル), importance(1-5), headline, body を含める",
-    "- comment は「経済に大きく影響を与えたニュース」と「そのニュースが経済（日本株式市場）に与えた影響の解説」を簡潔に書く。relatedArticleIds は重要度上位4件のidを入れる",
+    "- comment はニュース内容を踏まえた日本株式市場の簡潔な解説。",
+    "- comment.text は必須。200〜350字程度。株価/為替/金利/企業業績/指標のうち最低2つに触れる。",
+    "- comment.relatedArticleIds は重要度上位4件のidを入れる",
+    "",
+    // ✅ 使い回しっぽさ対策
+    `- すべての記事は必ず「${issueDateStr} 時点の出来事」として書き、見出し/本文にその月を示す具体情報（数値・制度・イベント名・固有名詞）を入れる`,
+    "- 前月や他の月と同じ見出し・同じ展開の使い回しは禁止。毎回違うトピック/固有名詞を使う",
+    "",
+    // ✅ 「家電大手」「プロ野球固定」を避ける
+    "【多様性ルール】",
+    "- スポーツ記事はプロ野球固定を禁止。サッカー/バスケ/格闘技/テニス/五輪競技などを混ぜる",
+    "- 企業ニュースは家電固定を禁止。自動車/金融/商社/IT/小売/素材/建設/医薬などに分散する",
+    "- 見出しの言い回しを毎回変える（テンプレ連発禁止）",
     "",
     "JSON以外（説明文、コードフェンス、注釈）は一切出力しないでください。",
   ]
@@ -132,12 +148,18 @@ export async function generateNewsLogic(
 
     const generated = safeParseJson(text)
     const normalized = normalizeGenerated(generated, issueDateStr)
+
     return attachTop4Images(normalized)
   } catch (error: any) {
+    const status = Number(error?.status ?? error?.response?.status ?? 0)
+    const msg = String(error?.message ?? "AI generation failed")
+
     console.error("❌ news_generate: Gemini Error:", error)
+
     throw createError({
-      statusCode: 500,
-      statusMessage: "AI generation failed",
+      statusCode: status || 500,
+      statusMessage: status === 429 ? "Gemini rate limit (429)" : "AI generation failed",
+      message: msg,
     })
   }
 }
@@ -147,11 +169,8 @@ export default defineEventHandler(async (event): Promise<NewsResponse> => {
   return await generateNewsLogic(body.date, body.articleCount, body.sections, Math.random() < 0.4)
 })
 
-// ---------------- helpers ----------------
-
 function formatToIssueDate(input: string | number): string {
   const s = String(input).trim()
-
   if (/^\d{6}$/.test(s)) {
     const y = s.substring(0, 4)
     const m = s.substring(4, 6)
@@ -180,76 +199,11 @@ function labelJa(category: Category): string {
   return map[category] || "経済"
 }
 
-// ✅ Geminiが余計な前置きを付けても拾えるように強化
 function safeParseJson(raw: string): any {
   const trimmed = raw.trim()
-
-  // ```json ... ``` 対応
   const fence = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)
-  const candidate = fence ? fence[1].trim() : trimmed
-
-  // まず素直に parse
-  try {
-    return JSON.parse(candidate)
-  } catch {}
-
-  // JSON本体だけを抜き出す（先頭の { / [ から最終の } / ] まで）
-  const extracted = extractFirstJson(candidate)
-  if (!extracted) {
-    console.error("news_generate: JSON extract failed. raw head:", candidate.slice(0, 200))
-    throw new Error("Gemini output JSON extract failed")
-  }
-
-  try {
-    return JSON.parse(extracted)
-  } catch (e) {
-    console.error("news_generate: JSON parse failed after extract:", e)
-    throw new Error("Gemini output JSON parse failed")
-  }
-}
-
-// シンプルな “最初のJSON塊” 抽出（オブジェクト/配列両対応）
-function extractFirstJson(s: string): string | null {
-  const startObj = s.indexOf("{")
-  const startArr = s.indexOf("[")
-  const start =
-    startObj === -1 ? startArr : startArr === -1 ? startObj : Math.min(startObj, startArr)
-  if (start === -1) return null
-
-  const open = s[start]
-  const close = open === "{" ? "}" : "]"
-
-  let depth = 0
-  let inStr = false
-  let esc = false
-
-  for (let i = start; i < s.length; i++) {
-    const ch = s[i]
-
-    if (inStr) {
-      if (esc) {
-        esc = false
-      } else if (ch === "\\") {
-        esc = true
-      } else if (ch === '"') {
-        inStr = false
-      }
-      continue
-    }
-
-    if (ch === '"') {
-      inStr = true
-      continue
-    }
-
-    if (ch === open) depth++
-    if (ch === close) depth--
-
-    if (depth === 0) {
-      return s.slice(start, i + 1)
-    }
-  }
-  return null
+  const jsonText = fence ? fence[1].trim() : trimmed
+  return JSON.parse(jsonText)
 }
 
 function normalizeGenerated(g: any, issueDateStr: string): NewsResponse {
@@ -261,14 +215,12 @@ function normalizeGenerated(g: any, issueDateStr: string): NewsResponse {
   }
 
   const articlesRaw: any[] = Array.isArray(g?.articles) ? g.articles : []
-
   const articles: Article[] = articlesRaw.map((a, i) => {
     const id = `a${String(i + 1).padStart(3, "0")}`
     const category: Category = (a?.category ?? "economy") as Category
     const importance = clampImportance(a?.importance)
     const headline = String(a?.headline ?? "").trim() || "（見出し未生成）"
     const body = String(a?.body ?? "").trim() || "（本文未生成）"
-
     return {
       id,
       category,
@@ -285,9 +237,19 @@ function normalizeGenerated(g: any, issueDateStr: string): NewsResponse {
     .slice(0, 4)
     .map((a) => a.id)
 
+  // ✅ comment.text が空なら必ず作る（未生成を出さない）
+  const rawText = String(g?.comment?.text ?? "").trim()
+  const commentText = rawText || buildFallbackMarketComment(issueDateStr, articles)
+
+  // relatedArticleIds が空配列の時も top4 に倒す
+  const rel =
+    Array.isArray(g?.comment?.relatedArticleIds) && g.comment.relatedArticleIds.length > 0
+      ? g.comment.relatedArticleIds
+      : top4Ids
+
   const comment = {
-    text: String(g?.comment?.text ?? "").trim() || "（相場解説コメント未生成）",
-    relatedArticleIds: Array.isArray(g?.comment?.relatedArticleIds) ? g.comment.relatedArticleIds : top4Ids,
+    text: commentText,
+    relatedArticleIds: rel,
   }
 
   return { issue, articles, comment }
@@ -311,15 +273,12 @@ function escapeXml(s: string): string {
 }
 
 function attachTop4Images(news: NewsResponse): NewsResponse {
-  const sorted = [...news.articles].sort(
-    (a, b) => b.importance - a.importance || a.id.localeCompare(b.id)
-  )
+  const sorted = [...news.articles].sort((a, b) => b.importance - a.importance || a.id.localeCompare(b.id))
   const top4 = sorted.slice(0, 4)
 
   const withImages = news.articles.map((a) => {
     const idx = top4.findIndex((t) => t.id === a.id)
     if (idx === -1) return a
-
     return {
       ...a,
       image: {

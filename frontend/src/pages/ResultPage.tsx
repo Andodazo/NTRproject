@@ -62,17 +62,34 @@ function nextYm(ym: string): string {
 
 // ★ Buy→Resultへ「当月」を渡すキー
 const RESULT_YM_KEY = "ntr_resultYm"
+// ★ Buyで保存した「ニュース解説コメント」を渡すキー
+const RESULT_NEWS_COMMENT_KEY = "ntr_resultNewsComment"
 
-// ✅ comment をどんな形でも拾う（string / {text} / data配下 / news.comment.text など）
+// ✅ error形のレスポンス判定（advancePostが握りつぶして返すケースも検知）
+function isErrorEnvelope(x: any): boolean {
+  if (!x || typeof x !== "object") return false
+  if (x.error === true) return true
+  if (typeof x.statusCode === "number" && x.statusCode >= 400) return true
+  if (typeof x.statusMessage === "string" && x.statusMessage) return true
+  if ("ok" in x && x.ok === false) return true
+  return false
+}
+
+// ✅ comment をどんな形でも拾う（result.summary 側のフォールバック用）
 function pickCommentText(raw: any): string {
   const cands = [
     raw?.comment,
-    raw?.data?.comment,
     raw?.comment?.text,
+    raw?.data?.comment,
     raw?.data?.comment?.text,
+    raw?.marketComment,
+    raw?.marketComment?.text,
+    raw?.commentary,
+    raw?.commentary?.text,
     raw?.news?.comment?.text,
     raw?.data?.news?.comment?.text,
   ]
+
   const s = cands.find((v) => typeof v === "string" && v.trim().length > 0) as string | undefined
   return s?.trim() ?? ""
 }
@@ -86,6 +103,18 @@ export default function ResultPage() {
   const [comment, setComment] = useState("")
   const [error, setError] = useState<string | null>(null)
 
+  // デバッグ表示（URLに ?debug=1）
+  const debugMode = useMemo(() => {
+    try {
+      const u = new URL(window.location.href)
+      return u.searchParams.get("debug") === "1"
+    } catch {
+      return false
+    }
+  }, [])
+
+  const [debugJson, setDebugJson] = useState<string>("")
+
   useEffect(() => {
     let alive = true
 
@@ -93,6 +122,7 @@ export default function ResultPage() {
       try {
         setLoading(true)
         setError(null)
+        setDebugJson("")
 
         const scenarioId = getScenarioId()
         if (!scenarioId) {
@@ -103,8 +133,22 @@ export default function ResultPage() {
 
         // ★ Result表示は「当月」を優先。なければ currentYm
         const ymForResult = sessionStorage.getItem(RESULT_YM_KEY) || getCurrentYm()
+
+        // ★ まず「Buyから渡されたニュース解説コメント」を最優先で拾う
+        const passedNewsComment = sessionStorage.getItem(RESULT_NEWS_COMMENT_KEY) || ""
+
         const raw = await getResultSummary({ scenarioId, ym: ymForResult })
         if (!alive) return
+
+        if (isErrorEnvelope(raw)) {
+          const msg =
+            typeof raw?.message === "string"
+              ? raw.message
+              : typeof raw?.statusMessage === "string"
+                ? raw.statusMessage
+                : "結果取得に失敗しました（エラー応答）"
+          throw new Error(msg)
+        }
 
         // ---- 見出し ----
         const asOfYm = typeof raw?.asOfYm === "string" ? raw.asOfYm : ymForResult
@@ -116,14 +160,32 @@ export default function ResultPage() {
         setChartPoints(pts.length >= 2 ? pts : [])
 
         // ---- コメント ----
-        const c = pickCommentText(raw)
-        setComment(c || "（相場解説コメント未生成：APIの返却に comment が含まれていません）")
+        // ★ 最優先：Buyで保存したニュース解説コメント
+        if (passedNewsComment.trim()) {
+          setComment(passedNewsComment.trim())
+        } else {
+          // フォールバック：result.summary の comment
+          const c = pickCommentText(raw)
+          if (c) {
+            setComment(c)
+          } else {
+            setComment("（コメントがレスポンスに見つかりませんでした）")
+            if (debugMode) {
+              try {
+                setDebugJson(JSON.stringify(raw, null, 2))
+              } catch {
+                setDebugJson(String(raw))
+              }
+            }
+          }
+        }
 
         // ★ 次へ（Buy）では「次月」を表示したいので currentYm を next に進める
         if (asOfYm) setCurrentYm(nextYm(String(asOfYm)))
 
         // 使い終わったら削除
         sessionStorage.removeItem(RESULT_YM_KEY)
+        sessionStorage.removeItem(RESULT_NEWS_COMMENT_KEY)
       } catch (e: any) {
         if (!alive) return
         setError(e?.message ?? "結果取得に失敗しました")
@@ -136,7 +198,7 @@ export default function ResultPage() {
     return () => {
       alive = false
     }
-  }, [])
+  }, [debugMode])
 
   const total = useMemo(() => {
     if (chartPoints.length >= 1) return Math.round(chartPoints[chartPoints.length - 1] ?? 0)
@@ -155,7 +217,9 @@ export default function ResultPage() {
                 {chartPoints.length >= 2 ? (
                   <SimpleChart points={chartPoints} />
                 ) : loading ? (
-                  <div className="w-full h-full flex items-center justify-center text-[12px] text-gray-600">（読み込み中）</div>
+                  <div className="w-full h-full flex items-center justify-center text-[12px] text-gray-600">
+                    （読み込み中）
+                  </div>
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-[12px] text-gray-600">
                     （グラフデータがありません）
@@ -174,6 +238,13 @@ export default function ResultPage() {
                 <div className="h-[18px] w-[18px] rounded-full bg-black/20" />
               </div>
             </div>
+
+            {debugMode && debugJson && (
+              <div className="mt-[14px] mx-auto w-[900px] border border-black bg-white p-[10px] text-[12px] whitespace-pre-wrap">
+                <div className="font-bold mb-[6px]">DEBUG: result.summary raw</div>
+                {debugJson}
+              </div>
+            )}
 
             <div className="mt-[18px] flex items-center justify-center gap-[120px]">
               <button
@@ -196,9 +267,7 @@ export default function ResultPage() {
 
             {loading && <div className="mt-[8px] text-center text-[12px] text-gray-600">読み込み中...</div>}
 
-            {error && (
-              <div className="mt-[10px] text-center text-[12px] text-red-600 whitespace-pre-wrap">{error}</div>
-            )}
+            {error && <div className="mt-[10px] text-center text-[12px] text-red-600 whitespace-pre-wrap">{error}</div>}
           </div>
         </div>
       </div>

@@ -22,6 +22,12 @@ type NewsArticle = {
   image?: NewsImage
 }
 
+// ★ 追加：news.comment の型
+type NewsComment = {
+  text: string
+  relatedArticleIds?: string[]
+}
+
 type BuyInitIndustry = {
   industryId: number
   industryName: string
@@ -37,7 +43,8 @@ type BuyInitResponse = {
   totalAssets: number
   cash?: number
   industries: BuyInitIndustry[]
-  news?: { issue: NewsIssue; articles: NewsArticle[] }
+  // ★ 追加：comment を含める
+  news?: { issue: NewsIssue; articles: NewsArticle[]; comment?: NewsComment }
 }
 
 function onlyDigits(s: string) {
@@ -85,7 +92,7 @@ function SimpleChart({ points }: { points: number[] }) {
 }
 
 const RESULT_YM_KEY = "ntr_resultYm"
-const NEXT_YM_KEY = "ntr_nextYm"
+const RESULT_NEWS_COMMENT_KEY = "ntr_resultNewsComment"
 
 export default function BuyPage() {
   const nav = useNavigate()
@@ -207,18 +214,24 @@ export default function BuyPage() {
     try {
       setError(null)
 
-      // Resultは「当月(data.ym)」を表示
+      // Result表示は「当月」
       sessionStorage.setItem(RESULT_YM_KEY, data.ym)
 
-      // buy.commitで次月だけ受け取る（ここではcurrentYmを進めない）
-      const { nextYm } = await buyCommit({
+      // ★ ニュース解説コメント（欲しいやつ）をResultへ渡す
+      const newsComment = data?.news?.comment?.text
+      if (typeof newsComment === "string" && newsComment.trim()) {
+        sessionStorage.setItem(RESULT_NEWS_COMMENT_KEY, newsComment.trim())
+        console.log("[Buy] saved RESULT_NEWS_COMMENT_KEY:", newsComment.trim().slice(0, 60) + "...")
+      } else {
+        sessionStorage.removeItem(RESULT_NEWS_COMMENT_KEY)
+        console.warn("[Buy] RESULT_NEWS_COMMENT_KEY not saved (no news.comment.text)")
+      }
+
+      await buyCommit({
         scenarioId: data.scenarioId,
         ym: data.ym,
         orders: saved,
       })
-
-      // Resultの「次へ」で反映するため保存
-      sessionStorage.setItem(NEXT_YM_KEY, nextYm)
 
       setSaved([])
       setSharesNum(0)
