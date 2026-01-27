@@ -1,6 +1,8 @@
 import { z } from "zod"
 import { GoogleGenerativeAI } from "@google/generative-ai"
 import { createError, defineEventHandler, readBody } from "h3"
+import { pickPlaceholderBase64, placeholderContentType } from "../utils/newsPlaceholders"
+
 
 export type Category = "economy" | "politics" | "world" | "society" | "sports" | "culture"
 
@@ -42,6 +44,7 @@ const bodySchema = z.object({
   sections: z.array(z.enum(["economy", "politics", "world", "society", "sports", "culture"])).optional(),
 })
 
+// 最終フォールバック（カテゴリ画像が未配置でも壊れないように）
 const PLACEHOLDER_WEBP_BASE64 =
   "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AA/vuUAAA="
 
@@ -107,7 +110,7 @@ export async function generateNewsLogic(
     "実際の新聞のようにするために、経済関係を主体にしつつも、政治、国際、社会、スポーツ、文化など幅広く扱ってください。",
     "経済は日経平均株価、為替、金利、企業業績、経済指標などを含みます。",
     "各記事に importance（1〜5、数値が大きいほど重要）を付与してください。",
-    "上位記事（importanceが高い記事）は、画像生成にも使うため情景が想像できる具体的な描写を少し含めてください。",
+    "上位記事（importanceが高い記事）は、情景が想像できる具体的な描写を少し含めてください。",
     "出力は必ずJSON形式で、issue / articles / comment を含めて返してください。",
     "",
     fakeFlag
@@ -124,7 +127,7 @@ export async function generateNewsLogic(
     `- category は次のいずれかのみ: ${finalSections.join(", ")}`,
     "- articles の各要素に id(a001形式), category, labelJa(日本語ラベル), importance(1-5), headline, body を含める",
     "- comment はニュース内容を踏まえた日本株式市場の簡潔な解説。",
-    "- comment.text は必須。200〜350字程度。株価/為替/金利/企業業績/指標のうち最低2つに触れる。",
+    "- comment.text は必須。100～250字程度。株価/為替/金利/企業業績/指標のうち最低2つに触れる。",
     "- comment.relatedArticleIds は重要度上位4件のidを入れる",
     "",
     // ✅ 使い回しっぽさ対策
@@ -149,7 +152,8 @@ export async function generateNewsLogic(
     const generated = safeParseJson(text)
     const normalized = normalizeGenerated(generated, issueDateStr)
 
-    return attachTop4Images(normalized)
+    // ✅ 画像生成はしない：カテゴリ別ダミーを差し込む
+    return attachTop4PlaceholderImages(normalized)
   } catch (error: any) {
     const status = Number(error?.status ?? error?.response?.status ?? 0)
     const msg = String(error?.message ?? "AI generation failed")
@@ -208,7 +212,7 @@ function safeParseJson(raw: string): any {
 
 function normalizeGenerated(g: any, issueDateStr: string): NewsResponse {
   const issue = {
-    paperName: g?.issue?.paperName ?? "NTR経済新聞 ",
+    paperName: g?.issue?.paperName ?? "NTR経済新聞",
     edition: g?.issue?.edition ?? "月刊",
     publisher: g?.issue?.publisher ?? "NTR経済新聞社",
     publishDate: issueDateStr,
@@ -272,20 +276,30 @@ function escapeXml(s: string): string {
     .replaceAll("'", "&apos;")
 }
 
-function attachTop4Images(news: NewsResponse): NewsResponse {
-  const sorted = [...news.articles].sort((a, b) => b.importance - a.importance || a.id.localeCompare(b.id))
+/**
+ * ✅ 画像は生成しない
+ * 重要度上位4件に slot を振り、カテゴリ別ダミー画像を差し込む
+ */
+function attachTop4PlaceholderImages(news: NewsResponse): NewsResponse {
+  const sorted = [...news.articles].sort(
+    (a, b) => (b.importance ?? 0) - (a.importance ?? 0) || a.id.localeCompare(b.id)
+  )
   const top4 = sorted.slice(0, 4)
 
   const withImages = news.articles.map((a) => {
     const idx = top4.findIndex((t) => t.id === a.id)
     if (idx === -1) return a
+
+    // カテゴリ別の base64（無ければ最終フォールバック）
+    const b64 = pickPlaceholderBase64(a.category) || PLACEHOLDER_WEBP_BASE64
+
     return {
       ...a,
       image: {
         slot: (idx + 1) as 1 | 2 | 3 | 4,
-        contentType: "image/webp" as const,
-        base64: PLACEHOLDER_WEBP_BASE64,
-        alt: `${a.labelJa}のイメージ（${a.headline.slice(0, 20)}…）`,
+        contentType: placeholderContentType(),
+        base64: b64,
+        alt: `${a.labelJa ?? "記事"}のイメージ`,
       },
     }
   })
