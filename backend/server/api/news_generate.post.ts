@@ -119,7 +119,7 @@ export async function generateNewsLogic(
     `- 記事数は ${finalArticleCount} 件`,
     `- category は次のいずれかのみ: ${finalSections.join(", ")}`,
     "- articles の各要素に id(a001形式), category, labelJa(日本語ラベル), importance(1-5), headline, body を含める",
-    "- comment は「経済に大きく影響を与えたニュース」と「そのニュースが経済（日本株式市場）に与えた影響の解説」を書く。relatedArticleIds は重要度上位4件のidを入れる",
+    "- comment は「経済に大きく影響を与えたニュース」と「そのニュースが経済（日本株式市場）に与えた影響の解説」を簡潔に書く。relatedArticleIds は重要度上位4件のidを入れる",
     "",
     "JSON以外（説明文、コードフェンス、注釈）は一切出力しないでください。",
   ]
